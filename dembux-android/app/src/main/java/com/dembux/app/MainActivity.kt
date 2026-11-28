@@ -249,6 +249,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val propre = try { if (c.startsWith("\"")) org.json.JSONObject("{\"v\":$c}").optString("v") else c } catch (e: Exception) { c }
                     prefs.edit().putString("consigne", propre).apply()
                 }
+                view.evaluateJavascript("localStorage.getItem('as_rate')") { v ->
+                    val r = v?.trim('"')?.toFloatOrNull()
+                    if (r != null && r in 0.5f..2f) prefs.edit().putFloat("vitesse", r).apply()
+                }
                 val t = token ?: return
                 if (!t.matches(Regex("[0-9a-f.]+"))) return
                 view.evaluateJavascript(
@@ -367,6 +371,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun parler(t: String) {
         if (!ttsPret) return
         val propre = t.replace(Regex("[*#_`>]"), "").replace(Regex("\\s+"), " ").trim()
+        // Un peu plus rapide que la voix par défaut ; suit la « Vitesse de lecture » des Réglages si elle a été changée.
+        tts?.setSpeechRate(prefs.getFloat("vitesse", 1.15f))
         tts?.speak(propre, TextToSpeech.QUEUE_FLUSH, null, "dembux")
     }
 
