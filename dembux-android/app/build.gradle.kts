@@ -11,8 +11,8 @@ android {
         applicationId = "com.dembux.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
         buildConfigField("String", "SERVEUR", "\"https://quinte-flux-production.up.railway.app\"")
     }
 

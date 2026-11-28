@@ -232,6 +232,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         settings.mediaPlaybackRequiresUserGesture = false
         webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
+                // Dans l'app, l'onglet « Dembux » du site (micro web, bloqué dans l'app) fait doublon
+                // avec l'onglet « 🎙 Parler » : on le cache et on revient sur le quinté s'il était ouvert.
+                view.evaluateJavascript(
+                    "(function(){if(!document.getElementById('dbx-app')){var s=document.createElement('style');" +
+                        "s.id='dbx-app';s.textContent='.nav button[data-tab=chat],#tab-chat{display:none!important}';" +
+                        "document.head.appendChild(s);}" +
+                        "var c=document.querySelector('.nav button[data-tab=chat]');" +
+                        "if(c&&c.getAttribute('aria-selected')==='true'){var q=document.querySelector('.nav button[data-tab=quinte]');if(q)q.click();}})()",
+                    null
+                )
                 // Donne au site le même accès que l'app : pas besoin de retaper le code.
                 // Récupère les consignes écrites dans Réglages pour l'onglet Parler.
                 view.evaluateJavascript("localStorage.getItem('as_consigne')") { v ->
