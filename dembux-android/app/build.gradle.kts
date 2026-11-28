@@ -11,8 +11,8 @@ android {
         applicationId = "com.dembux.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
         buildConfigField("String", "SERVEUR", "\"https://quinte-flux-production.up.railway.app\"")
     }
 
@@ -44,4 +44,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    // Vosk : reconnaissance du mot magique « Griot » sur le téléphone, sans internet ni clé.
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 }

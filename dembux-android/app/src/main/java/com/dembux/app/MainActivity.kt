@@ -36,6 +36,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         const val EXTRA_ECOUTER = "ecouter"
         private const val PERM_MICRO = 1
         private const val PERM_CONTACTS = 2
+        private const val PERM_MOT = 3
     }
 
     private val prefs by lazy { getSharedPreferences("dembux", MODE_PRIVATE) }
@@ -137,6 +138,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         })
         racine.addView(entete)
+
+        interrupteurMot = texte("", 14f, true, R.color.accent).apply {
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            setOnClickListener { basculerMot() }
+        }
+        majInterrupteurMot()
+        racine.addView(interrupteurMot)
 
         fil = colonne()
         defile = ScrollView(this).apply { addView(fil); isFillViewport = true }
@@ -278,6 +286,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
+    /* ---------------- Mot magique « Griot » ---------------- */
+
+    private var interrupteurMot: TextView? = null
+
+    private fun majInterrupteurMot() {
+        val on = prefs.getBoolean("motMagique", false)
+        interrupteurMot?.text = if (on) "✅ Mot magique « Griot » activé (touche pour couper)"
+        else "Mot magique « Griot » : désactivé (touche pour l'activer)"
+    }
+
+    private fun basculerMot() {
+        if (prefs.getBoolean("motMagique", false)) {
+            EcouteService.arreter(this); majInterrupteurMot(); return
+        }
+        val manque = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) manque += Manifest.permission.RECORD_AUDIO
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) manque += Manifest.permission.POST_NOTIFICATIONS
+        if (manque.isNotEmpty()) { requestPermissions(manque.toTypedArray(), PERM_MOT); return }
+        activerMot()
+    }
+
+    private fun activerMot() {
+        EcouteService.demarrer(this)
+        EcouteService.pause(this, true)
+        majInterrupteurMot()
+        statut.text = "Ferme ou verrouille le téléphone puis dis « Griot ». La première fois, il télécharge la voix (40 Mo)."
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // L'appli ouverte utilise le micro : le guet de « Griot » attend qu'on la quitte.
+        if (prefs.getBoolean("motMagique", false) && token != null) {
+            EcouteService.pause(this, true)
+        }
+    }
+
+    override fun onPause() {
+        reco?.cancel()
+        EcouteService.pause(this, false)
+        super.onPause()
+    }
+
     private fun envoyerSaisie() {
         val t = saisie.text.toString().trim()
         if (t.isEmpty()) return
@@ -318,6 +368,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             Actions.enAttente = null
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && act != null) lancerAction(act)
             else statut.text = "Sans accès aux contacts, donne-moi directement le numéro."
+            return
+        }
+        if (requestCode == PERM_MOT) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) activerMot()
+            else statut.text = "Autorise le micro pour utiliser le mot magique."
             return
         }
         if (requestCode == PERM_MICRO) {
