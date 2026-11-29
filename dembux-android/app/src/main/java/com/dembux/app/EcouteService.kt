@@ -96,7 +96,13 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
             PAUSE -> { enPause = true; guetteur?.shutdown(); guetteur = null }
             REPRISE -> enPause = false
         }
-        premierPlan(if (enPause) "En pause pendant que l'appli est ouverte" else "Préparation du mot magique…")
+        // Sans micro autorisé, Android 14 tue l'appli au démarrage du service : on s'arrête proprement.
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            stopSelf(); return START_NOT_STICKY
+        }
+        if (!premierPlan(if (enPause) "En pause pendant que l'appli est ouverte" else "Préparation du mot magique…")) {
+            return START_NOT_STICKY
+        }
         if (modele == null) {
             if (!chargement) { chargement = true; Thread { chargerModele() }.start() }
         } else if (!enPause && !occupe) guetter()
@@ -128,7 +134,14 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     /* ---------------- Notification (obligatoire pour écouter en continu) ---------------- */
 
-    private fun premierPlan(texte: String) {
+    /**
+     * Android 14 n'autorise startForeground(micro) que quand l'appli est au premier plan.
+     * On l'appelle donc UNE seule fois ; ensuite on met juste la notification à jour.
+     * (Avant : appelé à chaque changement de texte, même appli fermée → plantage en boucle.)
+     */
+    private var auPremierPlan = false
+
+    private fun premierPlan(texte: String): Boolean {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CANAL) == null) {
             nm.createNotificationChannel(NotificationChannel(CANAL, "Mot magique Dembux", NotificationManager.IMPORTANCE_LOW))
@@ -143,8 +156,17 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
             .setOngoing(true)
             .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_mic), "Arrêter", stop).build())
             .build()
-        if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        else startForeground(NOTIF, n)
+        if (auPremierPlan) { nm.notify(NOTIF, n); return true }
+        return try {
+            if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            else startForeground(NOTIF, n)
+            auPremierPlan = true
+            true
+        } catch (e: Exception) {
+            // Démarré en arrière-plan (ex. relance auto par Android) : interdit, on s'arrête sans planter.
+            stopSelf()
+            false
+        }
     }
 
     /* ---------------- Modèle Vosk (téléchargé une seule fois, ~40 Mo) ---------------- */
@@ -211,7 +233,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         occupe = true
         principal.post {
             guetteur?.shutdown(); guetteur = null
-            dire("Oui ?", "oui")
+            dire("Griot à ton service", "oui")
         }
     }
 
