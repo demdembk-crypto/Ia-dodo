@@ -39,6 +39,12 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     companion object {
         const val MOT = "griot"
+        /**
+         * Plus sensible : Vosk entend souvent « Griot » sous une forme voisine.
+         * Les variantes inconnues du modèle français sont simplement ignorées par Vosk.
+         */
+        val VARIANTES = listOf("griot", "griots", "grillot", "griotte", "gryo", "grio", "griaud")
+        private val GRAMMAIRE = (VARIANTES + "[unk]").joinToString(", ", "[", "]") { "\"$it\"" }
         private const val CANAL = "dembux_ecoute"
         private const val NOTIF = 7
         private const val ARRET = "arret"
@@ -210,7 +216,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         if (enPause) { premierPlan("En pause pendant que l'appli est ouverte"); return }
         try {
             guetteur?.shutdown()
-            val r = Recognizer(m, 16000f, "[\"$MOT\", \"[unk]\"]")
+            val r = Recognizer(m, 16000f, GRAMMAIRE)
             guetteur = SpeechService(r, 16000f).also { it.startListening(guetteurListener) }
             premierPlan("Dis « Griot » pour me parler")
         } catch (e: Exception) {
@@ -229,7 +235,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     private fun verifier(json: String?, cle: String) {
         if (occupe || json == null) return
         val t = try { JSONObject(json).optString(cle) } catch (e: Exception) { "" }
-        if (!t.split(' ').contains(MOT)) return
+        if (t.split(' ').none { it in VARIANTES }) return
         occupe = true
         principal.post {
             guetteur?.shutdown(); guetteur = null
