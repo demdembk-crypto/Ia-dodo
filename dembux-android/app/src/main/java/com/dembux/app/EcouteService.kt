@@ -99,7 +99,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ARRET -> { arreter(this); return START_NOT_STICKY }
-            PAUSE -> { enPause = true; guetteur?.shutdown(); guetteur = null }
+            PAUSE -> { enPause = true; arreterGuet() }
             REPRISE -> enPause = false
         }
         // Sans micro autorisé, Android 14 tue l'appli au démarrage du service : on s'arrête proprement.
@@ -117,7 +117,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         actif = false
-        guetteur?.shutdown(); guetteur = null
+        arreterGuet()
         reco?.destroy(); reco = null
         tts?.shutdown()
         modele?.close()
@@ -215,13 +215,24 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         occupe = false
         if (enPause) { premierPlan("En pause pendant que l'appli est ouverte"); return }
         try {
-            guetteur?.shutdown()
+            arreterGuet()
             val r = Recognizer(m, 16000f, GRAMMAIRE)
             guetteur = SpeechService(r, 16000f).also { it.startListening(guetteurListener) }
             premierPlan("Dis « Griot » pour me parler")
         } catch (e: Exception) {
             premierPlan("Micro indisponible : ${e.message}")
         }
+    }
+
+    /**
+     * Toujours stop() AVANT shutdown() : shutdown() seul libère le micro pendant que le fil de Vosk
+     * continue de le lire → « error reading audio buffer » → Dembux s'arrête juste après une réponse.
+     */
+    private fun arreterGuet() {
+        val g = guetteur ?: return
+        guetteur = null
+        try { g.stop() } catch (_: Exception) {}
+        try { g.shutdown() } catch (_: Exception) {}
     }
 
     private val guetteurListener = object : org.vosk.android.RecognitionListener {
@@ -238,7 +249,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         if (t.split(' ').none { it in VARIANTES }) return
         occupe = true
         principal.post {
-            guetteur?.shutdown(); guetteur = null
+            arreterGuet()
             dire("Griot à ton service", "oui")
         }
     }
