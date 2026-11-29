@@ -28,6 +28,28 @@ object Api {
         return r.optString("reply").ifEmpty { throw ErreurDembux("Dembux n'a rien répondu.") }
     }
 
+    /** Cerveau ZARAKI (Groq, Gemini en secours), avec le jeton Dembux. Renvoie null s'il est injoignable. */
+    fun zaraki(token: String, question: String): String? {
+        return try {
+            val c = URL(BuildConfig.ZARAKI_URL + "/ask").openConnection() as HttpURLConnection
+            try {
+                c.requestMethod = "POST"
+                c.connectTimeout = 10_000
+                c.readTimeout = 40_000
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("Authorization", "Bearer $token")
+                c.outputStream.use { it.write(JSONObject().put("message", question).toString().toByteArray()) }
+                if (c.responseCode !in 200..299) return null
+                JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("reponse").ifEmpty { null }
+            } finally {
+                c.disconnect()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun post(chemin: String, corps: JSONObject, token: String?): JSONObject {
         val c = try {
             URL(base + chemin).openConnection() as HttpURLConnection

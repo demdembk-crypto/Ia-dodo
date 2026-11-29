@@ -275,7 +275,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     private fun repondre(question: String) {
         val token = prefs.getString("token", null)
         if (token == null) { dire("Ouvre l'appli Dembux et tape ton code d'abord.", "fin"); return }
-        premierPlan("Dembux réfléchit…")
+        premierPlan("Griot réfléchit…")
         historique.add(Message("user", question))
         while (historique.size > 8) historique.removeAt(0)
         Thread {
@@ -283,7 +283,9 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                 val perso = prefs.getString("consigne", "") ?: ""
                 val consigne = ("Réponds en quelques phrases courtes, elles seront lues à voix haute." +
                     if (perso.isNotBlank()) "\n$perso" else "").take(600)
-                val (rep, _) = Actions.extraire(Api.discuter(token, historique, consigne))
+                // ZARAKI d'abord ; s'il ne répond pas, le serveur Dembux habituel prend le relais.
+                val brut = Api.zaraki(token, question) ?: Api.discuter(token, historique, consigne)
+                val (rep, _) = Actions.extraire(brut)
                 rep.ifEmpty { "C'est noté." }.also { historique.add(Message("assistant", it)) }
             } catch (e: Exception) {
                 historique.removeAt(historique.lastIndex)

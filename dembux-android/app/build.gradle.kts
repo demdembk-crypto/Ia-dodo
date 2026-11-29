@@ -11,9 +11,11 @@ android {
         applicationId = "com.dembux.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 11
+        versionName = "2.0"
         buildConfigField("String", "SERVEUR", "\"https://quinte-flux-production.up.railway.app\"")
+        // Cerveau ZARAKI (Railway) pour Griot : il accepte le jeton de connexion Dembux, aucun secret dans l'appli.
+        buildConfigField("String", "ZARAKI_URL", "\"https://zaraki-production-8f6674db.up.railway.app\"")
     }
 
     buildFeatures { buildConfig = true }
