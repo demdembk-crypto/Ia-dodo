@@ -11,6 +11,18 @@ import java.util.Locale
  * et on la rend plus grave.
  */
 object Voix {
+    /**
+     * « Endors-toi » (et ses variantes entendues par la reconnaissance vocale) :
+     * Griot arrête d'écouter et coupe le micro.
+     */
+    fun estDodo(phrase: String): Boolean {
+        val t = java.text.Normalizer.normalize(phrase.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "").replace(Regex("[^a-z ]"), " ")
+        val mots = t.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return t.contains("endor") || t.contains("va dormir") || t.contains("au dodo") ||
+            "dors" in mots || "dort" in mots || "dodo" in mots
+    }
+
     private val HOMMES = listOf("fr-fr-x-frd", "fr-fr-x-frb", "male", "homme", "thomas", "paul", "henri")
 
     /** Renvoie le nom de la voix choisie, ou null si on a dû se contenter d'une voix rendue plus grave. */

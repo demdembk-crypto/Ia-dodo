@@ -84,6 +84,8 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     private var occupe = false
     private var enPause = false
     private var chargement = false
+    /** Après « Griot », la conversation continue sans redire le mot, jusqu'à « endors-toi ». */
+    private var enConversation = false
     private val historique = mutableListOf<Message>()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -99,7 +101,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ARRET -> { arreter(this); return START_NOT_STICKY }
-            PAUSE -> { enPause = true; arreterGuet() }
+            PAUSE -> { enPause = true; enConversation = false; reco?.cancel(); arreterGuet() }
             REPRISE -> enPause = false
         }
         // Sans micro autorisé, Android 14 tue l'appli au démarrage du service : on s'arrête proprement.
@@ -248,6 +250,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         val t = try { JSONObject(json).optString(cle) } catch (e: Exception) { "" }
         if (t.split(' ').none { it in VARIANTES }) return
         occupe = true
+        enConversation = true
         principal.post {
             arreterGuet()
             dire("Griot à ton service", "oui")
@@ -257,7 +260,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     /* ---------------- 2. Écouter la question ---------------- */
 
     private fun ecouterQuestion() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { dire("La reconnaissance vocale n'est pas disponible.", "fin"); return }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { dire("La reconnaissance vocale n'est pas disponible.", "dodo"); return }
         reco?.destroy()
         reco = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -270,9 +273,17 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onResults(results: Bundle?) {
                     val q = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-                    if (q.isNullOrEmpty()) guetter() else repondre(q)
+                    when {
+                        q.isNullOrEmpty() -> continuer()
+                        Voix.estDodo(q) -> dire("D'accord, je m'endors. Dis Griot pour me réveiller.", "dodo")
+                        else -> repondre(q)
+                    }
                 }
-                override fun onError(error: Int) { guetter() }
+                // Un silence ne coupe pas la conversation : il réécoute.
+                override fun onError(error: Int) {
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) continuer()
+                    else { enConversation = false; guetter() }
+                }
             })
         }
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -281,11 +292,18 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         reco?.startListening(i)
     }
 
+    private fun continuer() {
+        if (!actif) return
+        if (enPause || !enConversation) { guetter(); return }
+        premierPlan("Je t'écoute toujours… Dis « endors-toi » pour couper.")
+        principal.postDelayed({ if (actif && enConversation && !enPause) ecouterQuestion() else guetter() }, 400)
+    }
+
     /* ---------------- 3. Demander à Dembux et lire la réponse ---------------- */
 
     private fun repondre(question: String) {
         val token = prefs.getString("token", null)
-        if (token == null) { dire("Ouvre l'appli Dembux et tape ton code d'abord.", "fin"); return }
+        if (token == null) { dire("Ouvre l'appli Dembux et tape ton code d'abord.", "dodo"); return }
         premierPlan("Griot réfléchit…")
         historique.add(Message("user", question))
         while (historique.size > 8) historique.removeAt(0)
@@ -315,6 +333,10 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     private fun apresParole(id: String?) {
         if (!actif) return
-        if (id == "oui") ecouterQuestion() else guetter()
+        when {
+            id == "oui" -> ecouterQuestion()
+            id == "fin" && enConversation && !enPause -> ecouterQuestion()
+            else -> { enConversation = false; guetter() }
+        }
     }
 }

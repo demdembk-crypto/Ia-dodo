@@ -52,6 +52,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var enEcoute = false
     private var enAttente = false
     private var ecouterAuDemarrage = false
+    /** Mode conversation : après chaque réponse, Griot réécoute tout seul, jusqu'à « endors-toi ». */
+    private var conversation = false
 
     private lateinit var fil: LinearLayout
     private lateinit var defile: ScrollView
@@ -68,7 +70,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_ECOUTER, false) && token != null && ::micro.isInitialized) { montrer(true); ecouter() }
+        if (intent.getBooleanExtra(EXTRA_ECOUTER, false) && token != null && ::micro.isInitialized) { montrer(true); conversation = true; ecouter() }
     }
 
     override fun onInit(status: Int) {
@@ -76,7 +78,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             tts?.let { Voix.homme(it) }
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) { runOnUiThread { if (::micro.isInitialized) micro.etat = Sphere.Etat.PAROLE } }
-                override fun onDone(id: String?) { runOnUiThread { if (::micro.isInitialized && micro.etat == Sphere.Etat.PAROLE) micro.etat = Sphere.Etat.REPOS } }
+                override fun onDone(id: String?) { runOnUiThread {
+                    if (::micro.isInitialized && micro.etat == Sphere.Etat.PAROLE) micro.etat = Sphere.Etat.REPOS
+                    // Griot a fini de parler : il rouvre le micro tout seul, sans retoucher la sphère.
+                    if (id == "dembux" && conversation && !enEcoute && !enAttente && ::micro.isInitialized) ecouter()
+                } }
                 @Deprecated("Deprecated in Java")
                 override fun onError(id: String?) { runOnUiThread { if (::micro.isInitialized) micro.etat = Sphere.Etat.REPOS } }
             })
@@ -169,7 +175,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         // Sphère animée façon Jarvis : on la touche pour parler.
         micro = Sphere(this).apply {
-            setOnClickListener { if (enEcoute) reco?.stopListening() else ecouter() }
+            // Toucher la sphère réveille Griot ; la retoucher pendant qu'il écoute l'endort.
+            setOnClickListener { if (enEcoute || conversation) endormir(false) else { conversation = true; ecouter() } }
         }
         val cadre = FrameLayout(this)
         cadre.addView(micro, FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER))
@@ -214,7 +221,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val voixDabord = ecouterAuDemarrage || prefs.getBoolean("ongletVoix", false)
         montrer(voixDabord)
 
-        if (ecouterAuDemarrage) { ecouterAuDemarrage = false; micro.post { ecouter() } }
+        if (ecouterAuDemarrage) { ecouterAuDemarrage = false; conversation = true; micro.post { ecouter() } }
     }
 
     private var web: WebView? = null
@@ -326,6 +333,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onPause() {
+        conversation = false
         reco?.cancel()
         EcouteService.pause(this, false)
         super.onPause()
@@ -400,11 +408,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onResults(results: Bundle?) {
             finEcoute()
             val t = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-            if (t.isNullOrEmpty()) statut.text = "Je n'ai rien entendu. Réessaie."
+            if (t.isNullOrEmpty()) { if (conversation) relancer() else statut.text = "Je n'ai rien entendu. Réessaie." }
+            else if (Voix.estDodo(t)) endormir(true)
             else envoyer(t)
         }
         override fun onError(error: Int) {
             finEcoute()
+            // En conversation, un silence ne coupe pas Griot : il continue d'écouter.
+            if (conversation && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) { relancer(); return }
+            if (error == SpeechRecognizer.ERROR_CLIENT && !conversation) return
+            conversation = false
             statut.text = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Je n'ai rien entendu. Réessaie."
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Pas de réseau pour la reconnaissance vocale."
@@ -413,6 +426,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else -> "Souci avec le micro (code $error). Réessaie."
             }
         }
+    }
+
+    private fun relancer() {
+        statut.text = "Je t'écoute toujours… Dis « endors-toi » pour couper le micro."
+        micro.postDelayed({ if (conversation && !enEcoute && !enAttente) ecouter() }, 400)
+    }
+
+    /** « Endors-toi » : Griot coupe le micro jusqu'à ce qu'on retouche la sphère. */
+    private fun endormir(direAuRevoir: Boolean) {
+        conversation = false
+        if (enEcoute) { reco?.cancel(); finEcoute() }
+        statut.text = "Griot dort. Touche la sphère pour le réveiller."
+        if (direAuRevoir) parler("D'accord, je m'endors.", "dodo")
     }
 
     private fun finEcoute() {
@@ -428,13 +454,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun parler(t: String) {
+    private fun parler(t: String, id: String = "dembux") {
         if (!ttsPret) return
         val propre = t.replace(Regex("[*#_`>]"), "").replace(Regex("\\s+"), " ").trim()
         // Un peu plus rapide que la voix par défaut ; suit la « Vitesse de lecture » des Réglages si elle a été changée.
         tts?.setSpeechRate(prefs.getFloat("vitesse", 1.15f))
         if (::micro.isInitialized) micro.etat = Sphere.Etat.PAROLE
-        tts?.speak(propre, TextToSpeech.QUEUE_FLUSH, null, "dembux")
+        tts?.speak(propre, TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
     /* ---------------- Conversation ---------------- */
@@ -459,7 +485,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val texteRep = rep.ifEmpty { "C'est fait." }
                     val r = Message("assistant", texteRep)
                     chat.add(r); bulle(r)
-                    statut.text = "Touche la sphère et parle"
+                    statut.text = if (conversation) "Je t'écoute après ma réponse… (« endors-toi » pour couper)" else "Touche la sphère et parle"
                     parler(texteRep)
                     if (action != null) lancerAction(action)
                 }
@@ -472,7 +498,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     else { statut.text = e.message; parler(e.message ?: "") }
                 }
             } catch (e: Exception) {
-                runOnUiThread { enAttente = false; majMicro(); chat.removeAt(chat.lastIndex); statut.text = "Erreur : ${e.message}" }
+                runOnUiThread { enAttente = false; conversation = false; majMicro(); chat.removeAt(chat.lastIndex); statut.text = "Erreur : ${e.message}" }
             }
         }.start()
     }
