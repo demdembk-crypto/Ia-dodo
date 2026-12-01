@@ -16,6 +16,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -55,7 +56,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var fil: LinearLayout
     private lateinit var defile: ScrollView
     private lateinit var statut: TextView
-    private lateinit var micro: ImageButton
+    private lateinit var micro: Sphere
     private lateinit var saisie: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,7 +73,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.FRANCE
+            tts?.let { Voix.homme(it) }
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) { runOnUiThread { if (::micro.isInitialized) micro.etat = Sphere.Etat.PAROLE } }
+                override fun onDone(id: String?) { runOnUiThread { if (::micro.isInitialized && micro.etat == Sphere.Etat.PAROLE) micro.etat = Sphere.Etat.REPOS } }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) { runOnUiThread { if (::micro.isInitialized) micro.etat = Sphere.Etat.REPOS } }
+            })
             ttsPret = true
         }
     }
@@ -152,25 +159,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         if (chat.isEmpty()) {
             fil.addView(texte(
-                "Appuie sur le micro et pose ta question : le quinté du jour, un cheval, la météo du terrain…",
+                "Touche la sphère et pose ta question : le quinté du jour, un cheval, la météo du terrain…",
                 15f, false, R.color.gris
             ).apply { setPadding(dp(4), dp(16), dp(4), dp(16)) })
         } else chat.forEach { bulle(it) }
 
-        statut = texte("Appuie et parle", 15f, false, R.color.gris).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+        statut = texte("Touche la sphère et parle", 15f, false, R.color.gris).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
         racine.addView(statut)
 
-        micro = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_mic)
-            background = getDrawable(R.drawable.rond)
-            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(30), dp(30), dp(30), dp(30))
-            contentDescription = "Parler à Dembux"
+        // Sphère animée façon Jarvis : on la touche pour parler.
+        micro = Sphere(this).apply {
             setOnClickListener { if (enEcoute) reco?.stopListening() else ecouter() }
         }
         val cadre = FrameLayout(this)
-        cadre.addView(micro, FrameLayout.LayoutParams(dp(110), dp(110), Gravity.CENTER))
-        racine.addView(cadre, LinearLayout.LayoutParams(-1, dp(120)))
+        cadre.addView(micro, FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER))
+        racine.addView(cadre, LinearLayout.LayoutParams(-1, dp(230)))
 
         val ligne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
         saisie = EditText(this).apply {
@@ -385,8 +388,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onReadyForSpeech(params: Bundle?) {}
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rmsdB: Float) {
-            val s = 1f + (rmsdB.coerceIn(0f, 10f) / 40f)
-            micro.scaleX = s; micro.scaleY = s
+            micro.niveauVoix(rmsdB)
         }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() { statut.text = "…" }
@@ -415,12 +417,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun finEcoute() {
         enEcoute = false
-        micro.scaleX = 1f; micro.scaleY = 1f
         majMicro()
     }
 
     private fun majMicro() {
-        micro.background.setTint(getColor(if (enEcoute) R.color.ecoute else R.color.accent))
+        micro.etat = when {
+            enEcoute -> Sphere.Etat.ECOUTE
+            enAttente -> Sphere.Etat.REFLEXION
+            else -> Sphere.Etat.REPOS
+        }
     }
 
     private fun parler(t: String) {
@@ -428,6 +433,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val propre = t.replace(Regex("[*#_`>]"), "").replace(Regex("\\s+"), " ").trim()
         // Un peu plus rapide que la voix par défaut ; suit la « Vitesse de lecture » des Réglages si elle a été changée.
         tts?.setSpeechRate(prefs.getFloat("vitesse", 1.15f))
+        if (::micro.isInitialized) micro.etat = Sphere.Etat.PAROLE
         tts?.speak(propre, TextToSpeech.QUEUE_FLUSH, null, "dembux")
     }
 
@@ -439,7 +445,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val m = Message("user", question)
         chat.add(m); bulle(m)
         enAttente = true
-        statut.text = "Dembux réfléchit…"
+        majMicro()
+        statut.text = "Griot réfléchit…"
         Thread {
             try {
                 val perso = prefs.getString("consigne", "") ?: ""
@@ -448,22 +455,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val (rep, action) = Actions.extraire(brut)
                 runOnUiThread {
                     enAttente = false
+                    majMicro()
                     val texteRep = rep.ifEmpty { "C'est fait." }
                     val r = Message("assistant", texteRep)
                     chat.add(r); bulle(r)
-                    statut.text = "Appuie et parle"
+                    statut.text = "Touche la sphère et parle"
                     parler(texteRep)
                     if (action != null) lancerAction(action)
                 }
             } catch (e: ErreurDembux) {
                 runOnUiThread {
                     enAttente = false
+                    majMicro()
                     chat.removeAt(chat.lastIndex)
                     if (e.nonAutorise) { token = null; ecranCode(e.message) }
                     else { statut.text = e.message; parler(e.message ?: "") }
                 }
             } catch (e: Exception) {
-                runOnUiThread { enAttente = false; chat.removeAt(chat.lastIndex); statut.text = "Erreur : ${e.message}" }
+                runOnUiThread { enAttente = false; majMicro(); chat.removeAt(chat.lastIndex); statut.text = "Erreur : ${e.message}" }
             }
         }.start()
     }
