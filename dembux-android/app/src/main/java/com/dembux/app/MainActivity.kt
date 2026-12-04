@@ -26,6 +26,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -76,7 +77,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (MiseAJour.statut(this, intent)) return
-        if (intent.getBooleanExtra(EXTRA_ECOUTER, false) && token != null && ::micro.isInitialized) { montrer(0); conversation = true; ecouter() }
+        if (intent.getBooleanExtra(EXTRA_ECOUTER, false) && token != null && ::micro.isInitialized) { montrer(1); conversation = true; ecouter() }
     }
 
     override fun onInit(status: Int) {
@@ -114,7 +115,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(getColor(R.color.texte)); setHintTextColor(getColor(R.color.gris))
             hint = "Code"; gravity = Gravity.CENTER; textSize = 20f
-            background = getDrawable(R.drawable.carte); setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = hud(coupe = 10f); setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         col.addView(champ, LinearLayout.LayoutParams(-1, -2))
         val err = texte(erreur ?: "", 14f, false, R.color.ecoute).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) }
@@ -178,22 +179,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         saisie = EditText(this).apply {
             hint = "Ou écris ici…"; textSize = 16f
             setTextColor(getColor(R.color.texte)); setHintTextColor(getColor(R.color.gris))
-            background = getDrawable(R.drawable.carte); setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = hud(coupe = 10f); setPadding(dp(14), dp(12), dp(14), dp(12))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND
             setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND) { envoyerSaisie(); true } else false }
         }
         ligne.addView(saisie, LinearLayout.LayoutParams(0, -2, 1f))
-        ligne.addView(Button(this).apply { text = "Envoyer"; setOnClickListener { envoyerSaisie() } },
-            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        ligne.addView(icone(R.drawable.ic_envoyer, 26, R.color.accent).apply {
+            background = hud(true, 8f); setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = "Envoyer"; setOnClickListener { envoyerSaisie() }
+        }, LinearLayout.LayoutParams(dp(54), dp(50)).apply { marginStart = dp(8) })
         racine.addView(ligne)
 
         // --- Onglets Courses et Suivi : les pages du site, déjà connectées ---
         web = creerWeb()
         reglages = ecranReglages()
         vueSentinelle = ecranSentinelle()
+        accueil = ecranAccueil()
 
         val contenu = FrameLayout(this)
+        contenu.addView(accueil, FrameLayout.LayoutParams(-1, -1))
         contenu.addView(web, FrameLayout.LayoutParams(-1, -1))
         contenu.addView(reglages, FrameLayout.LayoutParams(-1, -1))
         contenu.addView(vueSentinelle, FrameLayout.LayoutParams(-1, -1))
@@ -202,13 +207,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val barre = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(getColor(R.color.carte))
+            background = hud(false, 0f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        onglets.clear()
-        listOf("Zaraki", "Courses", "Suivi", "Sentinelle", "Réglages").forEachIndexed { i, titre ->
-            val b = ongletBouton(titre) { montrer(i) }.apply { textSize = 12f }
-            onglets += b
-            barre.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
+        onglets.clear(); ongletIcones.clear(); ongletCases.clear()
+        listOf(
+            "Accueil" to R.drawable.ic_accueil, "Zaraki" to R.drawable.ic_zaraki, "Sentinel" to R.drawable.ic_bouclier,
+            "Courses" to R.drawable.ic_courses, "Suivi" to R.drawable.ic_suivi, "Réglages" to R.drawable.ic_reglages
+        ).forEachIndexed { i, (titre, ic) ->
+            val case = colonne().apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)); setOnClickListener { montrer(i) } }
+            val im = icone(ic, 22, R.color.gris)
+            val tv = texte(titre, 10.5f, true, R.color.gris).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) }
+            case.addView(im); case.addView(tv)
+            onglets += tv; ongletIcones += im; ongletCases += case
+            barre.addView(case, LinearLayout.LayoutParams(0, dp(62), 1f))
         }
 
         val ecran = colonne()
@@ -219,7 +231,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // À l'ouverture, on arrive toujours directement sur Zaraki et sa sphère.
         montrer(0)
 
-        if (ecouterAuDemarrage) { ecouterAuDemarrage = false; conversation = true; micro.post { ecouter() } }
+        if (ecouterAuDemarrage) { ecouterAuDemarrage = false; montrer(1); conversation = true; micro.post { ecouter() } }
     }
 
     private var web: WebView? = null
@@ -228,6 +240,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var vueSentinelle: View? = null
     private var ongletActuel = 0
     private val onglets = mutableListOf<TextView>()
+    private val ongletIcones = mutableListOf<ImageView>()
+    private val ongletCases = mutableListOf<View>()
     private var pageWeb = ""
 
     private fun ongletBouton(titre: String, action: () -> Unit) = texte(titre, 14f, true, R.color.gris).apply {
@@ -235,18 +249,199 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { action() }
     }
 
-    /** 0 = Zaraki (sphère), 1 = Courses, 2 = Suivi (quinté & suivi), 3 = Sentinelle, 4 = Réglages. */
+    /** 0 = Accueil, 1 = Zaraki (sphère), 2 = Sentinel, 3 = Courses, 4 = Suivi (quinté & suivi), 5 = Réglages. */
     private fun montrer(i: Int) {
         ongletActuel = i
-        vueParler?.visibility = if (i == 0) View.VISIBLE else View.GONE
-        web?.visibility = if (i == 1 || i == 2) View.VISIBLE else View.GONE
-        vueSentinelle?.visibility = if (i == 3) View.VISIBLE else View.GONE
-        reglages?.visibility = if (i == 4) View.VISIBLE else View.GONE
-        onglets.forEachIndexed { k, b -> b.setTextColor(getColor(if (k == i) R.color.accent else R.color.gris)) }
-        val url = when (i) { 1 -> BuildConfig.SERVEUR + "/courses"; 2 -> BuildConfig.SERVEUR + "/"; else -> null }
+        accueil?.visibility = if (i == 0) View.VISIBLE else View.GONE
+        vueParler?.visibility = if (i == 1) View.VISIBLE else View.GONE
+        vueSentinelle?.visibility = if (i == 2) View.VISIBLE else View.GONE
+        web?.visibility = if (i == 3 || i == 4) View.VISIBLE else View.GONE
+        reglages?.visibility = if (i == 5) View.VISIBLE else View.GONE
+        onglets.forEachIndexed { k, b ->
+            val c = getColor(if (k == i) R.color.accent else R.color.gris)
+            b.setTextColor(c); ongletIcones.getOrNull(k)?.setColorFilter(c)
+            ongletCases.getOrNull(k)?.background = if (k == i) hud(true, 8f) else null
+        }
+        val url = when (i) { 3 -> BuildConfig.SERVEUR + "/courses"; 4 -> BuildConfig.SERVEUR + "/"; else -> null }
         if (url != null && url != pageWeb) { pageWeb = url; web?.loadUrl(url) }
-        if (i == 3) majSentinelle()
-        if (i == 4) { majInterrupteurMot(); majMessages() }
+        if (i == 0) majAccueil()
+        if (i == 2) majSentinelle()
+        if (i == 5) { majInterrupteurMot(); majMessages() }
+    }
+
+    /* ---------------- Accueil « Command Center » ---------------- */
+
+    private var accueil: View? = null
+    private var accSentinelle: LinearLayout? = null
+    private var accSysteme: LinearLayout? = null
+    private var accSaisie: EditText? = null
+    private var zarakiEnLigne: Boolean? = null
+    private var derniereVerifZaraki = 0L
+
+    private fun hud(fort: Boolean = false, coupe: Float = 14f) = Hud(resources.displayMetrics.density, getColor(R.color.accent), fort, coupe)
+
+    private fun icone(res: Int, taille: Int, couleur: Int) = ImageView(this).apply {
+        setImageResource(res); setColorFilter(getColor(couleur))
+        layoutParams = LinearLayout.LayoutParams(dp(taille), dp(taille))
+    }
+
+    private fun titrePanneau(t: String, res: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(icone(res, 20, R.color.accent))
+        addView(texte(t, 13f, true, R.color.texte).apply { letterSpacing = 0.06f; setPadding(dp(8), 0, 0, 0) })
+        setPadding(0, 0, 0, dp(8))
+    }
+
+    private fun ecranAccueil(): View {
+        val col = colonne().apply { setPadding(dp(14), dp(12), dp(14), dp(16)) }
+
+        // En-tête
+        val haut = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        haut.addView(texte("DEMBUX", 16f, true, R.color.texte).apply { letterSpacing = 0.1f })
+        haut.addView(texte("  Assistant intelligent", 12f, false, R.color.gris), LinearLayout.LayoutParams(0, -2, 1f))
+        haut.addView(icone(R.drawable.ic_reglages, 24, R.color.accent).apply {
+            background = hud(false, 6f); setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Réglages"; setOnClickListener { montrer(5) }
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        col.addView(haut)
+        col.addView(texte("ZARAKI", 42f, true, R.color.texte).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.12f
+            setShadowLayer(dp(12).toFloat(), 0f, 0f, getColor(R.color.accent))
+        })
+        col.addView(texte("COMMAND CENTER", 16f, true, R.color.accent).apply { gravity = Gravity.CENTER; letterSpacing = 0.2f })
+        col.addView(texte("IA  •  AUTOMATISATION  •  SURVEILLANCE", 11f, false, R.color.gris).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.08f; setPadding(0, dp(4), 0, dp(14))
+        })
+
+        // Panneaux Sentinel et État du système
+        val rangee = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        accSentinelle = colonne()
+        val pS = colonne().apply {
+            background = hud(); setPadding(dp(14), dp(12), dp(12), dp(14))
+            addView(titrePanneau("SENTINEL", R.drawable.ic_bouclier)); addView(accSentinelle)
+            setOnClickListener { montrer(2) }
+        }
+        accSysteme = colonne()
+        val pE = colonne().apply {
+            background = hud(); setPadding(dp(14), dp(12), dp(12), dp(14))
+            addView(titrePanneau("ÉTAT DU SYSTÈME", R.drawable.ic_suivi)); addView(accSysteme)
+            setOnClickListener { derniereVerifZaraki = 0L; zarakiEnLigne = null; majAccueil(); info("Vérification de Zaraki…") }
+        }
+        rangee.addView(pS, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(5) })
+        rangee.addView(pE, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(5) })
+        col.addView(rangee)
+
+        // Sphère centrale : on la touche pour parler
+        val sphere = Sphere(this).apply { setOnClickListener { montrer(1); conversation = true; ecouter() } }
+        val cadre = FrameLayout(this)
+        cadre.addView(sphere, FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER))
+        col.addView(cadre, LinearLayout.LayoutParams(-1, dp(232)))
+        col.addView(texte("ZARAKI  ·  IA UNIFIÉE", 15f, true, R.color.texte).apply { gravity = Gravity.CENTER; letterSpacing = 0.12f })
+        col.addView(texte("Touche la sphère pour parler", 12f, false, R.color.gris).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(14)) })
+
+        // Raccourcis : chacun ouvre vraiment quelque chose
+        val raccourcis = listOf<Triple<String, Int, () -> Unit>>(
+            Triple("Dialogue IA", R.drawable.ic_zaraki) { montrer(1) },
+            Triple("Messages", R.drawable.ic_messages) { montrer(1); envoyer("lis mes messages") },
+            Triple("Quinté du jour", R.drawable.ic_trophee) { montrer(4) },
+            Triple("Courses", R.drawable.ic_courses) { montrer(3) },
+            Triple("Sentinel", R.drawable.ic_bouclier) { montrer(2) },
+            Triple("Paramètres", R.drawable.ic_reglages) { montrer(5) },
+        )
+        for (r in raccourcis.chunked(3)) {
+            val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            r.forEachIndexed { k, (nom, ic, action) ->
+                val tuile = colonne().apply {
+                    gravity = Gravity.CENTER; background = hud(false, 10f)
+                    setPadding(dp(6), dp(14), dp(6), dp(12)); setOnClickListener { action() }
+                    addView(icone(ic, 30, R.color.accent))
+                    addView(texte(nom, 12.5f, false, R.color.texte).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+                }
+                l.addView(tuile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (k > 0) marginStart = dp(4); if (k < 2) marginEnd = dp(4); bottomMargin = dp(8)
+                })
+            }
+            col.addView(l)
+        }
+
+        // Barre « Parle à Zaraki… »
+        val barre = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = hud(true, 18f); setPadding(dp(16), dp(8), dp(8), dp(8))
+        }
+        val champ = EditText(this).apply {
+            hint = "Parle à Zaraki…"; textSize = 16f; background = null
+            setTextColor(getColor(R.color.texte)); setHintTextColor(getColor(R.color.gris))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND
+        }
+        accSaisie = champ
+        fun envoyerAccueil() {
+            val q = champ.text.toString().trim()
+            if (q.isEmpty()) { info("Écris d'abord ta question."); return }
+            champ.setText(""); montrer(1); envoyer(q)
+        }
+        champ.setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND) { envoyerAccueil(); true } else false }
+        barre.addView(champ, LinearLayout.LayoutParams(0, -2, 1f))
+        barre.addView(icone(R.drawable.ic_envoyer, 24, R.color.accent).apply {
+            setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "Envoyer"
+            setOnClickListener { envoyerAccueil() }
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        barre.addView(icone(R.drawable.ic_mic, 28, R.color.fond).apply {
+            background = getDrawable(R.drawable.rond); setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = "Parler"; setOnClickListener { montrer(1); conversation = true; ecouter() }
+        }, LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginStart = dp(4) })
+        col.addView(barre, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+
+        majAccueil()
+        return ScrollView(this).apply { addView(col); setBackgroundColor(getColor(R.color.fond)) }
+    }
+
+    /** Remplit les panneaux de l'accueil avec l'état réel (rien d'inventé). */
+    private fun majAccueil() {
+        fun ligne(liste: LinearLayout, nom: String, ok: Boolean?, etat: String) {
+            val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(4)) }
+            val couleur = when (ok) { true -> R.color.vert; false -> R.color.orange; null -> R.color.gris }
+            l.addView(View(this).apply { background = getDrawable(R.drawable.rond)?.mutate()?.also { it.setTint(getColor(couleur)) } },
+                LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) })
+            l.addView(texte(nom, 12f, false, R.color.texte), LinearLayout.LayoutParams(0, -2, 1f))
+            l.addView(texte(etat, 12f, true, couleur))
+            liste.addView(l)
+        }
+        val on = Sentinelle.active(this)
+        accSentinelle?.let { s ->
+            s.removeAllViews()
+            fun etat(ok: Boolean) = if (ok) "Actif" else "Off"
+            ligne(s, "Surveillance", on, etat(on))
+            val serveurs = on && prefs.getBoolean("zarakiOk", true)
+            ligne(s, "Serveurs", serveurs, etat(serveurs))
+            val appels = on && filtreAppelsOk()
+            ligne(s, "Appels spam", appels, etat(appels))
+            val arnaques = on && MessagesEcoute.autorise(this)
+            ligne(s, "Anti-arnaque", arnaques, etat(arnaques))
+            val veille = on && batterieOk()
+            ligne(s, "Veille 24 h/24", veille, etat(veille))
+        }
+        accSysteme?.let { s ->
+            s.removeAllViews()
+            ligne(s, "Zaraki IA", zarakiEnLigne, when (zarakiEnLigne) { true -> "En ligne"; false -> "Hors ligne"; null -> "…" })
+            ligne(s, "Sentinel", on, if (on) "Actif" else "Coupé")
+            val alertes = Sentinelle.journal(this).count { it.optLong("t") > System.currentTimeMillis() - 24 * 3600_000L }
+            ligne(s, "Alertes 24 h", alertes == 0, alertes.toString())
+            ligne(s, "Appels bloqués", true, prefs.getInt("appelsBloques", 0).toString())
+            ligne(s, "Version", true, BuildConfig.VERSION_NAME)
+        }
+        if (System.currentTimeMillis() - derniereVerifZaraki > 60_000) {
+            derniereVerifZaraki = System.currentTimeMillis()
+            Thread {
+                val ok = try {
+                    val co = java.net.URL(BuildConfig.ZARAKI_URL + "/etat").openConnection() as java.net.HttpURLConnection
+                    co.connectTimeout = 10_000; co.readTimeout = 15_000
+                    try { co.responseCode in 200..499 } finally { co.disconnect() }
+                } catch (_: Exception) { false }
+                runOnUiThread { zarakiEnLigne = ok; if (ongletActuel == 0) majAccueil() }
+            }.start()
+        }
     }
 
     private fun info(t: String) {
@@ -260,7 +455,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         col.addView(texte("Réglages", 24f, true, R.color.texte).apply { setPadding(0, 0, 0, dp(16)) })
         fun ligneReglage(v: TextView, action: () -> Unit) {
             v.setPadding(dp(16), dp(16), dp(16), dp(16))
-            v.background = getDrawable(R.drawable.carte)
+            v.background = hud(coupe = 10f)
             v.setOnClickListener { action() }
             col.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         }
@@ -269,9 +464,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         boutonMessages = texte("", 15f, true, R.color.accent)
         ligneReglage(boutonMessages!!) { activerMessages() }
         ligneReglage(texte("Voix et consignes de Zaraki (onglet Réglages du site)", 15f, false, R.color.texte)) {
-            montrer(2)
+            montrer(4)
         }
-        ligneReglage(texte("🛡️ Sentinelle (onglet Sentinelle)", 15f, false, R.color.texte)) { montrer(3) }
+        ligneReglage(texte("🛡️ Sentinelle (onglet Sentinel)", 15f, false, R.color.texte)) { montrer(2) }
         ligneReglage(texte("Se déconnecter", 15f, false, R.color.gris)) {
             token = null; chat.clear()
             WebStorage.getInstance().deleteAllData()
@@ -350,7 +545,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         fun carte(v: TextView, action: () -> Unit) = v.apply {
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = getDrawable(R.drawable.carte)
+            background = hud(coupe = 10f)
             setOnClickListener { action() }
         }
         sentBouton = carte(texte("", 16f, true, R.color.accent)) {
@@ -407,7 +602,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             fun ligne(ok: Boolean, titre: String, detail: String, reparer: (() -> Unit)?) {
                 val v = texte((if (ok) "✅ " else "⚠️ ") + titre + "\n" + detail, 14f, false, if (ok) R.color.texte else R.color.accent)
                 v.setPadding(dp(14), dp(12), dp(14), dp(12))
-                v.background = getDrawable(R.drawable.carte)
+                v.background = hud(coupe = 10f)
                 if (!ok && reparer != null) v.setOnClickListener { reparer() }
                 liste.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
@@ -436,7 +631,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             for (e in j) {
                 val v = texte(f.format(java.util.Date(e.optLong("t"))) + " · " + e.optString("titre") + "\n" + e.optString("texte"), 13f, false, R.color.texte)
                 v.setPadding(dp(14), dp(10), dp(14), dp(10))
-                v.background = getDrawable(R.drawable.carte)
+                v.background = hud(coupe = 10f)
                 liste.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
             }
         }
@@ -476,7 +671,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         Sentinelle.activer(this)
         Sentinelle.bip(false)
         info("Sentinelle activée : elle veille 24 h/24.")
-        majSentinelle()
+        majSentinelle(); majAccueil()
     }
 
     @Deprecated("Deprecated in Java")
@@ -544,7 +739,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         majMessages()
         if (Sentinelle.active(this)) Sentinelle.planifier(this)
-        if (ongletActuel == 3) majSentinelle()
+        if (ongletActuel == 2) majSentinelle()
+        if (ongletActuel == 0) majAccueil()
         // Nouvelle version sur GitHub ? Dembux propose de l'installer lui-même.
         if (token != null) MiseAJour.verifier(this)
         // L'appli ouverte utilise le micro : le guet de « Griot » attend qu'on la quitte.
@@ -759,7 +955,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val v = texte(m.content, 16f, false, if (moi) R.color.fond else R.color.texte).apply {
             setTextIsSelectable(true)
             setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = getDrawable(R.drawable.carte)?.mutate()?.also { if (moi) it.setTint(getColor(R.color.accent)) }
+            background = hud(coupe = 10f)?.mutate()?.also { if (moi) it.setTint(getColor(R.color.accent)) }
         }
         val lp = LinearLayout.LayoutParams(-2, -2).apply {
             topMargin = dp(8)

@@ -35,7 +35,7 @@ class Sphere(context: Context) : View(context) {
 
     // Couleurs par état : turquoise au repos, bleu vif quand il écoute, violet quand il réfléchit,
     // vert quand il parle, gris quand il dort.
-    private val turquoise = Color.rgb(94, 234, 212)
+    private val turquoise = Color.rgb(56, 189, 248)
     private val bleuVif = Color.rgb(90, 190, 255)
     private val violet = Color.rgb(167, 139, 250)
     private val vert = Color.rgb(54, 211, 153)
