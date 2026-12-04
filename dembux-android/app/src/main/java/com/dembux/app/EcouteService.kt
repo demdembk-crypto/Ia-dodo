@@ -43,7 +43,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
          * Plus sensible : Vosk entend souvent « Griot » sous une forme voisine.
          * Les variantes inconnues du modèle français sont simplement ignorées par Vosk.
          */
-        val VARIANTES = listOf("griot", "griots", "grillot", "griotte", "gryo", "grio", "griaud")
+        val VARIANTES = listOf("griot", "griots")
         private val GRAMMAIRE = (VARIANTES + "[unk]").joinToString(", ", "[", "]") { "\"$it\"" }
         private const val CANAL = "dembux_ecoute"
         private const val NOTIF = 7
