@@ -293,72 +293,118 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun ecranAccueil(): View {
-        val col = colonne().apply { setPadding(dp(14), dp(12), dp(14), dp(16)) }
+        val col = colonne().apply { setPadding(dp(14), dp(10), dp(14), dp(16)) }
 
-        // En-tête
+        // En-tête : menu (réglages) · titre chromé · alertes (sentinelle)
         val haut = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        haut.addView(texte("DEMBUX", 16f, true, R.color.texte).apply { letterSpacing = 0.1f })
-        haut.addView(texte("  Assistant intelligent", 12f, false, R.color.gris), LinearLayout.LayoutParams(0, -2, 1f))
-        haut.addView(icone(R.drawable.ic_reglages, 24, R.color.accent).apply {
-            background = hud(false, 6f); setPadding(dp(8), dp(8), dp(8), dp(8))
+        haut.addView(icone(R.drawable.ic_menu, 22, R.color.accent).apply {
+            background = hud(false, 9f); setPadding(dp(11), dp(11), dp(11), dp(11))
             contentDescription = "Réglages"; setOnClickListener { montrer(5) }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
-        col.addView(haut)
-        col.addView(texte("ZARAKI", 42f, true, R.color.texte).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.12f
-            setShadowLayer(dp(12).toFloat(), 0f, 0f, getColor(R.color.accent))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val titre = colonne().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        titre.addView(texte("DEMBUX CORE", 10f, true, R.color.accent).apply { gravity = Gravity.CENTER; letterSpacing = 0.22f })
+        titre.addView(texte("ZARAKI", 40f, true, R.color.texte).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.06f
+            typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD_ITALIC)
+            setShadowLayer(dp(10).toFloat(), 0f, 0f, android.graphics.Color.rgb(47, 168, 255))
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                val tv = v as TextView
+                if (tv.paint.shader == null && tv.height > 0) {
+                    tv.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, tv.height.toFloat(),
+                        intArrayOf(android.graphics.Color.WHITE, android.graphics.Color.rgb(191, 239, 255),
+                            android.graphics.Color.rgb(79, 184, 255), android.graphics.Color.rgb(232, 251, 255)),
+                        floatArrayOf(0f, 0.45f, 0.58f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                    tv.invalidate()
+                }
+            }
         })
-        col.addView(texte("COMMAND CENTER", 16f, true, R.color.accent).apply { gravity = Gravity.CENTER; letterSpacing = 0.2f })
-        col.addView(texte("IA  •  AUTOMATISATION  •  SURVEILLANCE", 11f, false, R.color.gris).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.08f; setPadding(0, dp(4), 0, dp(14))
-        })
+        titre.addView(texte("ASSISTANT IA • CENTRE DE COMMANDE", 9f, true, R.color.texte).apply { gravity = Gravity.CENTER; letterSpacing = 0.12f })
+        haut.addView(titre, LinearLayout.LayoutParams(0, -2, 1f))
+        haut.addView(icone(R.drawable.ic_bouclier, 22, R.color.accent).apply {
+            background = hud(false, 9f); setPadding(dp(11), dp(11), dp(11), dp(11))
+            contentDescription = "Sentinelle"; setOnClickListener { montrer(2) }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        col.addView(haut, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
 
-        // Panneaux Sentinel et État du système
+        // Sphère dansante centrale : on la touche pour parler
+        val sphere = Sphere(this).apply { setOnClickListener { montrer(1); conversation = true; ecouter() } }
+        val cadre = FrameLayout(this)
+        cadre.addView(sphere, FrameLayout.LayoutParams(dp(240), dp(240), Gravity.CENTER))
+        col.addView(cadre, LinearLayout.LayoutParams(-1, dp(244)))
+
+        // Panneaux Sentinel et État système (état réel)
         val rangee = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         accSentinelle = colonne()
         val pS = colonne().apply {
-            background = hud(); setPadding(dp(14), dp(12), dp(12), dp(14))
+            background = hud(); setPadding(dp(14), dp(14), dp(12), dp(14))
             addView(titrePanneau("SENTINEL", R.drawable.ic_bouclier)); addView(accSentinelle)
             setOnClickListener { montrer(2) }
         }
         accSysteme = colonne()
         val pE = colonne().apply {
-            background = hud(); setPadding(dp(14), dp(12), dp(12), dp(14))
-            addView(titrePanneau("ÉTAT DU SYSTÈME", R.drawable.ic_suivi)); addView(accSysteme)
+            background = hud(); setPadding(dp(14), dp(14), dp(12), dp(14))
+            addView(titrePanneau("ÉTAT SYSTÈME", R.drawable.ic_suivi)); addView(accSysteme)
             setOnClickListener { derniereVerifZaraki = 0L; zarakiEnLigne = null; majAccueil(); info("Vérification de Zaraki…") }
         }
-        rangee.addView(pS, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(5) })
-        rangee.addView(pE, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(5) })
+        rangee.addView(pS, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(4) })
+        rangee.addView(pE, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(4) })
         col.addView(rangee)
 
-        // Sphère centrale : on la touche pour parler
-        val sphere = Sphere(this).apply { setOnClickListener { montrer(1); conversation = true; ecouter() } }
-        val cadre = FrameLayout(this)
-        cadre.addView(sphere, FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER))
-        col.addView(cadre, LinearLayout.LayoutParams(-1, dp(232)))
-        col.addView(texte("ZARAKI  ·  IA UNIFIÉE", 15f, true, R.color.texte).apply { gravity = Gravity.CENTER; letterSpacing = 0.12f })
-        col.addView(texte("Touche la sphère pour parler", 12f, false, R.color.gris).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(14)) })
+        // Bouton Z : parler à Griot
+        val z = texte("Z", 30f, true, R.color.texte).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD_ITALIC)
+            setShadowLayer(dp(10).toFloat(), 0f, 0f, getColor(R.color.accent))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(60).toFloat(); setGradientCenter(0.5f, 0.3f)
+                colors = intArrayOf(android.graphics.Color.rgb(58, 140, 255), android.graphics.Color.rgb(10, 46, 112))
+                setStroke(dp(3), android.graphics.Color.rgb(127, 230, 255))
+            }
+            elevation = dp(10).toFloat()
+            contentDescription = "Parler à Griot"
+            setOnClickListener { montrer(1); conversation = true; ecouter() }
+        }
+        val cadreZ = FrameLayout(this)
+        cadreZ.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(android.graphics.Color.argb(40, 57, 198, 255))
+                setStroke(dp(2), android.graphics.Color.argb(160, 57, 198, 255))
+            }
+        }, FrameLayout.LayoutParams(dp(220), dp(40), Gravity.CENTER))
+        cadreZ.addView(z, FrameLayout.LayoutParams(dp(110), dp(56), Gravity.CENTER))
+        col.addView(cadreZ, LinearLayout.LayoutParams(-1, dp(80)))
 
-        // Raccourcis : chacun ouvre vraiment quelque chose
-        val raccourcis = listOf<Triple<String, Int, () -> Unit>>(
-            Triple("Dialogue IA", R.drawable.ic_zaraki) { montrer(1) },
+        // Tuiles : les vrais modules de Zaraki, chacun ouvre vraiment quelque chose
+        val modules = listOf<Triple<String, Int, () -> Unit>>(
+            Triple("Griot", R.drawable.ic_mic) { montrer(1); conversation = true; ecouter() },
+            Triple("Quinté", R.drawable.ic_quinte) { montrer(4) },
+            Triple("Duel", R.drawable.ic_duel) { montrer(1); envoyer("Où en est notre duel de pronostics sur le quinté aujourd'hui ?") },
+            Triple("Résultats", R.drawable.ic_resultats) { montrer(1); envoyer("Donne-moi les arrivées du jour et compare-les à tes pronostics.") },
             Triple("Messages", R.drawable.ic_messages) { montrer(1); envoyer("lis mes messages") },
-            Triple("Quinté du jour", R.drawable.ic_trophee) { montrer(4) },
-            Triple("Courses", R.drawable.ic_courses) { montrer(3) },
-            Triple("Sentinel", R.drawable.ic_bouclier) { montrer(2) },
-            Triple("Paramètres", R.drawable.ic_reglages) { montrer(5) },
+            Triple("Sentinelle", R.drawable.ic_bouclier) { montrer(2) },
+            Triple("Mes applis", R.drawable.ic_applis) { montrer(1); info("Dis quelle appli ouvrir, par exemple « ouvre WhatsApp »."); conversation = true; ecouter() },
+            Triple("Mémoire", R.drawable.ic_memoire) { montrer(1); envoyer("Qu'est-ce que tu as retenu de mes habitudes ?") },
+            Triple("Veille IA", R.drawable.ic_veille) { montrer(1); envoyer("Y a-t-il de nouveaux modèles d'IA plus performants que ceux que tu utilises ?") },
+            Triple("Réglages", R.drawable.ic_reglages) { montrer(5) },
         )
-        for (r in raccourcis.chunked(3)) {
+        for (r in modules.chunked(5)) {
             val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             r.forEachIndexed { k, (nom, ic, action) ->
                 val tuile = colonne().apply {
-                    gravity = Gravity.CENTER; background = hud(false, 10f)
-                    setPadding(dp(6), dp(14), dp(6), dp(12)); setOnClickListener { action() }
-                    addView(icone(ic, 30, R.color.accent))
-                    addView(texte(nom, 12.5f, false, R.color.texte).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+                    gravity = Gravity.CENTER; background = hud(true, 11f)
+                    setPadding(dp(2), dp(12), dp(2), dp(10)); setOnClickListener { action() }
+                    contentDescription = nom
+                    addView(icone(ic, 26, R.color.accent))
+                    addView(texte(nom, 11f, true, R.color.texte).apply {
+                        gravity = Gravity.CENTER; maxLines = 1
+                        setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, TypedValue.COMPLEX_UNIT_SP)
+                    }, LinearLayout.LayoutParams(-1, dp(18)).apply { topMargin = dp(5) })
                 }
-                l.addView(tuile, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    if (k > 0) marginStart = dp(4); if (k < 2) marginEnd = dp(4); bottomMargin = dp(8)
+                l.addView(tuile, LinearLayout.LayoutParams(0, dp(82), 1f).apply {
+                    if (k > 0) marginStart = dp(2); if (k < 4) marginEnd = dp(2); bottomMargin = dp(6)
                 })
             }
             col.addView(l)
@@ -387,14 +433,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "Envoyer"
             setOnClickListener { envoyerAccueil() }
         }, LinearLayout.LayoutParams(dp(46), dp(46)))
-        barre.addView(icone(R.drawable.ic_mic, 28, R.color.fond).apply {
-            background = getDrawable(R.drawable.rond); setPadding(dp(12), dp(12), dp(12), dp(12))
-            contentDescription = "Parler"; setOnClickListener { montrer(1); conversation = true; ecouter() }
-        }, LinearLayout.LayoutParams(dp(54), dp(54)).apply { marginStart = dp(4) })
-        col.addView(barre, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        col.addView(barre, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         majAccueil()
-        return ScrollView(this).apply { addView(col); setBackgroundColor(getColor(R.color.fond)) }
+        return ScrollView(this).apply {
+            addView(col)
+            // Fond spatial : halo bleu en haut qui se fond dans la nuit
+            background = android.graphics.drawable.GradientDrawable().apply {
+                gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = resources.displayMetrics.widthPixels * 1.1f
+                setGradientCenter(0.5f, 0.18f)
+                colors = intArrayOf(android.graphics.Color.rgb(16, 72, 150), android.graphics.Color.rgb(4, 26, 66), android.graphics.Color.rgb(1, 6, 18))
+            }
+        }
     }
 
     /** Remplit les panneaux de l'accueil avec l'état réel (rien d'inventé). */

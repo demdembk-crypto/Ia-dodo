@@ -8,55 +8,70 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 
 /**
- * Fond de panneau façon « Command Center » : coins coupés, dégradé bleu nuit,
- * bordure néon avec un halo, et petits traits lumineux aux coins.
+ * Fond de panneau façon cockpit : coins bien arrondis, verre bleu lumineux,
+ * bordure néon avec un halo, reflet brillant en haut (effet relief).
+ * `coupe` règle l'arrondi des coins.
  */
 class Hud(
     private val densite: Float,
-    private val couleur: Int = Color.rgb(56, 189, 248),
+    private val couleur: Int = Color.rgb(57, 198, 255),
     private val fort: Boolean = false,
     private val coupe: Float = 14f,
 ) : Drawable() {
 
     private val pFond = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pReflet = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pHalo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val pBord = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val pCoin = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val chemin = Path()
+    private val pLisere = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val cadre = RectF()
+    private val haut = RectF()
+    private val cheminReflet = Path()
+    private var rayon = 0f
 
-    private fun a(c: Int, al: Int) = Color.argb(al, Color.red(c), Color.green(c), Color.blue(c))
+    private fun a(c: Int, al: Int) = Color.argb(al.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
 
     override fun onBoundsChange(b: Rect) {
-        val m = 3f * densite
-        val l = b.left + m; val t = b.top + m; val r = b.right - m; val bo = b.bottom - m
-        val k = minOf(coupe * densite, (r - l) / 4f, (bo - t) / 4f)
-        chemin.reset()
-        chemin.moveTo(l + k, t); chemin.lineTo(r, t); chemin.lineTo(r, bo - k)
-        chemin.lineTo(r - k, bo); chemin.lineTo(l, bo); chemin.lineTo(l, t + k); chemin.close()
-        pFond.shader = LinearGradient(0f, t, 0f, bo,
-            if (fort) Color.rgb(12, 52, 110) else Color.rgb(9, 30, 64),
-            if (fort) Color.rgb(6, 26, 60) else Color.rgb(3, 12, 30), Shader.TileMode.CLAMP)
+        val m = 5f * densite
+        cadre.set(b.left + m, b.top + m, b.right - m, b.bottom - m)
+        rayon = minOf(coupe * 1.6f * densite, cadre.width() / 2f, cadre.height() / 2f)
+        pFond.shader = LinearGradient(0f, cadre.top, 0f, cadre.bottom,
+            intArrayOf(
+                if (fort) Color.rgb(36, 112, 210) else Color.rgb(26, 84, 168),
+                if (fort) Color.rgb(10, 46, 108) else Color.rgb(8, 36, 86),
+                Color.rgb(2, 12, 34)
+            ),
+            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        // Reflet : le haut du panneau, plus clair, qui s'estompe vers le milieu.
+        val h = cadre.height() * 0.42f
+        haut.set(cadre.left + 2 * densite, cadre.top + 2 * densite, cadre.right - 2 * densite, cadre.top + h)
+        cheminReflet.reset()
+        cheminReflet.addRoundRect(haut, floatArrayOf(rayon, rayon, rayon, rayon, rayon * 2, rayon * 0.6f, rayon * 2, rayon * 0.6f), Path.Direction.CW)
+        pReflet.shader = LinearGradient(0f, haut.top, 0f, haut.bottom,
+            Color.argb(if (fort) 70 else 50, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
     }
 
     override fun draw(canvas: Canvas) {
-        val b = bounds
-        canvas.drawPath(chemin, pFond)
-        pHalo.strokeWidth = 5f * densite; pHalo.color = a(couleur, if (fort) 70 else 40)
-        canvas.drawPath(chemin, pHalo)
-        pBord.strokeWidth = (if (fort) 1.8f else 1.2f) * densite; pBord.color = a(couleur, if (fort) 255 else 190)
-        canvas.drawPath(chemin, pBord)
-        // Traits lumineux aux coins
-        val m = 3f * densite; val L = 18f * densite
-        pCoin.strokeWidth = 2.6f * densite; pCoin.color = a(Color.WHITE, 200)
-        canvas.drawLine(b.right - m - L, b.top + m, b.right - m, b.top + m, pCoin)
-        canvas.drawLine(b.left + m, b.bottom - m, b.left + m + L, b.bottom - m, pCoin)
-        pCoin.color = couleur
-        canvas.drawLine(b.right - m, b.top + m, b.right - m, b.top + m + L, pCoin)
-        canvas.drawLine(b.left + m, b.bottom - m - L, b.left + m, b.bottom - m, pCoin)
+        // Halo néon : plusieurs traits de plus en plus larges et transparents.
+        for (i in 3 downTo 1) {
+            pHalo.strokeWidth = i * 2.4f * densite
+            pHalo.color = a(couleur, (if (fort) 42 else 30) / i * 2)
+            canvas.drawRoundRect(cadre, rayon, rayon, pHalo)
+        }
+        canvas.drawRoundRect(cadre, rayon, rayon, pFond)
+        canvas.drawPath(cheminReflet, pReflet)
+        pBord.strokeWidth = (if (fort) 2.2f else 1.8f) * densite
+        pBord.color = a(couleur, if (fort) 255 else 225)
+        canvas.drawRoundRect(cadre, rayon, rayon, pBord)
+        // Liseré blanc très fin sur le bord haut : donne le relief.
+        pLisere.strokeWidth = 1f * densite
+        pLisere.color = Color.argb(90, 255, 255, 255)
+        canvas.drawLine(cadre.left + rayon, cadre.top + 1.5f * densite, cadre.right - rayon, cadre.top + 1.5f * densite, pLisere)
     }
 
     override fun setAlpha(alpha: Int) {}
