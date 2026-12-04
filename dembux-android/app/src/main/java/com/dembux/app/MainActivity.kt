@@ -852,7 +852,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (requestCode == PERM_SENTINELLE) { activerSentinelle(); return }
         if (requestCode == PERM_MESSAGES) {
             if (PERMS_MESSAGES.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) activerMessages()
-            else info("Sans ces autorisations, Griot ne peut pas lire ni envoyer tes SMS.")
+            else {
+                // Le téléphone refuse (paramètre restreint) : on ouvre directement la page de Dembux dans les réglages.
+                info("Ton téléphone bloque les SMS. Touche ⋮ en haut à droite > « Autoriser les paramètres restreints », puis Autorisations > SMS > Autoriser.")
+                try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+            }
             majMessages()
             return
         }
