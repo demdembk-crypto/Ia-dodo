@@ -24,7 +24,7 @@ import kotlin.math.sin
  */
 class Sphere(context: Context) : View(context) {
 
-    enum class Etat { REPOS, ECOUTE, REFLEXION, PAROLE }
+    enum class Etat { REPOS, ECOUTE, REFLEXION, PAROLE, DORT }
 
     var etat: Etat = Etat.REPOS
         set(v) { field = v; if (v != Etat.ECOUTE) niveauCible = 0f; invalidate() }
@@ -33,10 +33,13 @@ class Sphere(context: Context) : View(context) {
     private var niveau = 0f
     private val debut = System.nanoTime()
 
-    private val cyan = Color.rgb(64, 200, 255)
-    private val bleu = Color.rgb(30, 90, 255)
-    private val rouge = Color.rgb(255, 90, 110)
-    private val violet = Color.rgb(150, 110, 255)
+    // Couleurs par état : turquoise au repos, bleu vif quand il écoute, violet quand il réfléchit,
+    // vert quand il parle, gris quand il dort.
+    private val turquoise = Color.rgb(94, 234, 212)
+    private val bleuVif = Color.rgb(90, 190, 255)
+    private val violet = Color.rgb(167, 139, 250)
+    private val vert = Color.rgb(54, 211, 153)
+    private val gris = Color.rgb(120, 130, 160)
 
     private val pHalo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pCoeur = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -56,11 +59,14 @@ class Sphere(context: Context) : View(context) {
     }
 
     private fun couleur(): Int = when (etat) {
-        Etat.REPOS -> cyan
-        Etat.ECOUTE -> rouge
+        Etat.REPOS -> turquoise
+        Etat.ECOUTE -> bleuVif
         Etat.REFLEXION -> violet
-        Etat.PAROLE -> cyan
+        Etat.PAROLE -> vert
+        Etat.DORT -> gris
     }
+
+    private fun sombre(c: Int) = Color.rgb(Color.red(c) * 30 / 100, Color.green(c) * 30 / 100, Color.blue(c) * 30 / 100)
 
     private fun alpha(c: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
 
@@ -77,6 +83,7 @@ class Sphere(context: Context) : View(context) {
 
         val pulsation = when (etat) {
             Etat.REPOS -> 1f + 0.04f * sin(t * 2f * PI.toFloat() / 3.5f)
+            Etat.DORT -> 1f + 0.02f * sin(t * 2f * PI.toFloat() / 6f)
             Etat.ECOUTE -> 1.06f + 0.22f * niveau + 0.02f * sin(t * 12f)
             Etat.REFLEXION -> 1f + 0.03f * sin(t * 4f)
             Etat.PAROLE -> 1.04f + 0.06f * sin(t * 9f) * sin(t * 2.3f)
@@ -85,9 +92,18 @@ class Sphere(context: Context) : View(context) {
 
         // Halo flou
         pHalo.shader = null
-        pHalo.color = alpha(c, if (etat == Etat.REPOS) 70 else 110)
+        pHalo.color = alpha(c, when (etat) { Etat.DORT -> 40; Etat.REPOS -> 70; else -> 110 })
         pHalo.maskFilter = BlurMaskFilter(r * 0.6f, BlurMaskFilter.Blur.NORMAL)
         canvas.drawCircle(cx, cy, r * 1.15f, pHalo)
+
+        // Anneaux fixes façon Jarvis autour de la sphère
+        pAnneau.strokeWidth = max(1.5f, rMax * 0.006f)
+        pAnneau.color = alpha(c, 45)
+        canvas.drawCircle(cx, cy, rMax * 0.93f, pAnneau)
+        pAnneau.color = alpha(c, 80)
+        pAnneau.pathEffect = android.graphics.DashPathEffect(floatArrayOf(rMax * 0.03f, rMax * 0.025f), t * rMax * 0.05f)
+        canvas.drawCircle(cx, cy, rMax * 0.78f, pAnneau)
+        pAnneau.pathEffect = null
 
         // Ondes (parole) ou échos (écoute)
         if (etat == Etat.PAROLE || etat == Etat.ECOUTE) {
@@ -116,7 +132,7 @@ class Sphere(context: Context) : View(context) {
         // Cœur de la sphère : dégradé lumineux
         pCoeur.shader = RadialGradient(
             cx - r * 0.3f, cy - r * 0.35f, r * 1.4f,
-            intArrayOf(Color.WHITE, c, alpha(bleu, 230), alpha(bleu, 60)),
+            intArrayOf(if (etat == Etat.DORT) Color.LTGRAY else Color.WHITE, c, alpha(sombre(c), 235), alpha(sombre(c), 70)),
             floatArrayOf(0f, 0.28f, 0.75f, 1f),
             Shader.TileMode.CLAMP
         )

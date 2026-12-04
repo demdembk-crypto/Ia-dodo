@@ -29,6 +29,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import java.util.Locale
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
@@ -73,7 +74,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (MiseAJour.statut(this, intent)) return
-        if (intent.getBooleanExtra(EXTRA_ECOUTER, false) && token != null && ::micro.isInitialized) { montrer(true); conversation = true; ecouter() }
+        if (intent.getBooleanExtra(EXTRA_ECOUTER, false) && token != null && ::micro.isInitialized) { montrer(0); conversation = true; ecouter() }
     }
 
     override fun onInit(status: Int) {
@@ -142,32 +143,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun ecranPrincipal() {
         val racine = colonne().apply { setPadding(dp(16), dp(16), dp(16), dp(12)) }
 
-        val entete = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        entete.addView(texte("Dembux", 26f, true, R.color.accent), LinearLayout.LayoutParams(0, -2, 1f))
-        entete.addView(texte("Se déconnecter", 13f, false, R.color.gris).apply {
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            setOnClickListener {
-                token = null; chat.clear()
-                WebStorage.getInstance().deleteAllData()
-                web?.destroy(); web = null
-                ecranCode()
-            }
+        // En-tête façon Jarvis
+        racine.addView(texte("ZARAKI · EN LIGNE", 13f, true, R.color.accent).apply {
+            letterSpacing = 0.15f
+            setPadding(dp(4), dp(4), dp(4), dp(8))
         })
-        racine.addView(entete)
-
-        interrupteurMot = texte("", 14f, true, R.color.accent).apply {
-            setPadding(dp(4), dp(6), dp(4), dp(6))
-            setOnClickListener { basculerMot() }
-        }
-        majInterrupteurMot()
-        racine.addView(interrupteurMot)
-
-        boutonMessages = texte("", 14f, true, R.color.accent).apply {
-            setPadding(dp(4), dp(6), dp(4), dp(6))
-            setOnClickListener { activerMessages() }
-        }
-        majMessages()
-        racine.addView(boutonMessages)
 
         fil = colonne()
         defile = ScrollView(this).apply { addView(fil); isFillViewport = true }
@@ -175,7 +155,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         if (chat.isEmpty()) {
             fil.addView(texte(
-                "Touche la sphère et pose ta question : le quinté du jour, un cheval, la météo du terrain…",
+                "Touche la sphère et parle à Zaraki : le quinté du jour, tes messages, ouvrir une appli…",
                 15f, false, R.color.gris
             ).apply { setPadding(dp(4), dp(16), dp(4), dp(16)) })
         } else chat.forEach { bulle(it) }
@@ -189,8 +169,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { if (enEcoute || conversation) endormir(false) else { conversation = true; ecouter() } }
         }
         val cadre = FrameLayout(this)
-        cadre.addView(micro, FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER))
-        racine.addView(cadre, LinearLayout.LayoutParams(-1, dp(230)))
+        cadre.addView(micro, FrameLayout.LayoutParams(dp(280), dp(280), Gravity.CENTER))
+        racine.addView(cadre, LinearLayout.LayoutParams(-1, dp(290)))
 
         val ligne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
         saisie = EditText(this).apply {
@@ -206,11 +186,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         racine.addView(ligne)
 
-        // --- Onglet « Quinté & Suivi » : toute l'interface du site, déjà connectée ---
+        // --- Onglets Courses et Suivi : les pages du site, déjà connectées ---
         web = creerWeb()
+        reglages = ecranReglages()
 
         val contenu = FrameLayout(this)
         contenu.addView(web, FrameLayout.LayoutParams(-1, -1))
+        contenu.addView(reglages, FrameLayout.LayoutParams(-1, -1))
         contenu.addView(racine, FrameLayout.LayoutParams(-1, -1))
         vueParler = racine
 
@@ -218,38 +200,76 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(getColor(R.color.carte))
         }
-        ongletSite = ongletBouton("Quinté & Suivi") { montrer(false) }
-        ongletVoix = ongletBouton("🎙 Parler") { montrer(true) }
-        barre.addView(ongletSite, LinearLayout.LayoutParams(0, dp(56), 1f))
-        barre.addView(ongletVoix, LinearLayout.LayoutParams(0, dp(56), 1f))
+        onglets.clear()
+        listOf("Zaraki", "Courses", "Suivi", "Réglages").forEachIndexed { i, titre ->
+            val b = ongletBouton(titre) { montrer(i) }
+            onglets += b
+            barre.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
+        }
 
         val ecran = colonne()
         ecran.addView(contenu, LinearLayout.LayoutParams(-1, 0, 1f))
         ecran.addView(barre, LinearLayout.LayoutParams(-1, -2))
         setContentView(ecran)
 
-        val voixDabord = ecouterAuDemarrage || prefs.getBoolean("ongletVoix", false)
-        montrer(voixDabord)
+        // À l'ouverture, on arrive toujours directement sur Zaraki et sa sphère.
+        montrer(0)
 
         if (ecouterAuDemarrage) { ecouterAuDemarrage = false; conversation = true; micro.post { ecouter() } }
     }
 
     private var web: WebView? = null
     private var vueParler: View? = null
-    private var ongletSite: TextView? = null
-    private var ongletVoix: TextView? = null
+    private var reglages: View? = null
+    private val onglets = mutableListOf<TextView>()
+    private var pageWeb = ""
 
-    private fun ongletBouton(titre: String, action: () -> Unit) = texte(titre, 15f, true, R.color.gris).apply {
+    private fun ongletBouton(titre: String, action: () -> Unit) = texte(titre, 14f, true, R.color.gris).apply {
         gravity = Gravity.CENTER
         setOnClickListener { action() }
     }
 
-    private fun montrer(voix: Boolean) {
-        vueParler?.visibility = if (voix) View.VISIBLE else View.GONE
-        web?.visibility = if (voix) View.GONE else View.VISIBLE
-        ongletVoix?.setTextColor(getColor(if (voix) R.color.accent else R.color.gris))
-        ongletSite?.setTextColor(getColor(if (voix) R.color.gris else R.color.accent))
-        prefs.edit().putBoolean("ongletVoix", voix).apply()
+    /** 0 = Zaraki (sphère), 1 = Courses (toutes les courses), 2 = Suivi (quinté & suivi), 3 = Réglages. */
+    private fun montrer(i: Int) {
+        vueParler?.visibility = if (i == 0) View.VISIBLE else View.GONE
+        web?.visibility = if (i == 1 || i == 2) View.VISIBLE else View.GONE
+        reglages?.visibility = if (i == 3) View.VISIBLE else View.GONE
+        onglets.forEachIndexed { k, b -> b.setTextColor(getColor(if (k == i) R.color.accent else R.color.gris)) }
+        val url = when (i) { 1 -> BuildConfig.SERVEUR + "/courses"; 2 -> BuildConfig.SERVEUR + "/"; else -> null }
+        if (url != null && url != pageWeb) { pageWeb = url; web?.loadUrl(url) }
+        if (i == 3) { majInterrupteurMot(); majMessages() }
+    }
+
+    private fun info(t: String) {
+        if (::statut.isInitialized) statut.text = t
+        Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+    }
+
+    /** Onglet Réglages : mot magique, messages, déconnexion. */
+    private fun ecranReglages(): View {
+        val col = colonne().apply { setPadding(dp(20), dp(24), dp(20), dp(20)) }
+        col.addView(texte("Réglages", 24f, true, R.color.texte).apply { setPadding(0, 0, 0, dp(16)) })
+        fun ligneReglage(v: TextView, action: () -> Unit) {
+            v.setPadding(dp(16), dp(16), dp(16), dp(16))
+            v.background = getDrawable(R.drawable.carte)
+            v.setOnClickListener { action() }
+            col.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        }
+        interrupteurMot = texte("", 15f, true, R.color.accent)
+        ligneReglage(interrupteurMot!!) { basculerMot() }
+        boutonMessages = texte("", 15f, true, R.color.accent)
+        ligneReglage(boutonMessages!!) { activerMessages() }
+        ligneReglage(texte("Voix et consignes de Zaraki (onglet Réglages du site)", 15f, false, R.color.texte)) {
+            montrer(2)
+        }
+        ligneReglage(texte("Se déconnecter", 15f, false, R.color.gris)) {
+            token = null; chat.clear()
+            WebStorage.getInstance().deleteAllData()
+            web?.destroy(); web = null; pageWeb = ""
+            ecranCode()
+        }
+        majInterrupteurMot(); majMessages()
+        return ScrollView(this).apply { addView(col); setBackgroundColor(getColor(R.color.fond)) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -296,7 +316,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 return true
             }
         }
-        loadUrl(BuildConfig.SERVEUR)
     }
 
     @Deprecated("Deprecated in Java")
@@ -328,12 +347,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val manque = PERMS_MESSAGES.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (manque.isNotEmpty()) { requestPermissions(manque.toTypedArray(), PERM_MESSAGES); return }
         if (!MessagesEcoute.autorise(this)) {
-            statut.text = "Active « Dembux » dans la liste. Si c'est grisé : Réglages > Applis > Dembux > ⋮ > Autoriser les paramètres restreints, puis reviens."
+            info("Active « Dembux » dans la liste. Si c'est grisé : Réglages > Applis > Dembux > ⋮ > Autoriser les paramètres restreints, puis reviens.")
             try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
             return
         }
         majMessages()
-        statut.text = "C'est prêt. Dis par exemple : « lis mes messages » ou « envoie un message à Karim »."
+        info("C'est prêt. Dis par exemple : « lis mes messages » ou « envoie un message à Karim ».")
     }
 
     private fun majInterrupteurMot() {
@@ -357,7 +376,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         EcouteService.demarrer(this)
         EcouteService.pause(this, true)
         majInterrupteurMot()
-        statut.text = "Ferme ou verrouille le téléphone puis dis « Griot ». La première fois, il télécharge la voix (40 Mo)."
+        info("Ferme ou verrouille le téléphone puis dis « Griot ». La première fois, il télécharge la voix (40 Mo).")
     }
 
     override fun onResume() {
@@ -422,13 +441,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (requestCode == PERM_MESSAGES) {
             if (PERMS_MESSAGES.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) activerMessages()
-            else statut.text = "Sans ces autorisations, Griot ne peut pas lire ni envoyer tes SMS."
+            else info("Sans ces autorisations, Griot ne peut pas lire ni envoyer tes SMS.")
             majMessages()
             return
         }
         if (requestCode == PERM_MOT) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) activerMot()
-            else statut.text = "Autorise le micro pour utiliser le mot magique."
+            else info("Autorise le micro pour utiliser le mot magique.")
             return
         }
         if (requestCode == PERM_MICRO) {
@@ -482,7 +501,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun endormir(direAuRevoir: Boolean) {
         conversation = false
         if (enEcoute) { reco?.cancel(); finEcoute() }
-        statut.text = "Griot dort. Touche la sphère pour le réveiller."
+        statut.text = "Zaraki dort. Touche la sphère pour le réveiller."
+        micro.etat = Sphere.Etat.DORT
         if (direAuRevoir) parler("D'accord, je m'endors.", "dodo")
     }
 

@@ -6,10 +6,10 @@
         <item name="android:navigationBarColor">@color/fond</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>
-    <color name="fond">#0E1116</color>
-    <color name="carte">#1A1F27</color>
-    <color name="texte">#ECEFF4</color>
-    <color name="gris">#8A93A3</color>
-    <color name="accent">#F2B33D</color>
+    <color name="fond">#05080F</color>
+    <color name="carte">#0D1A1C</color>
+    <color name="texte">#D7F7F2</color>
+    <color name="gris">#7A9A96</color>
+    <color name="accent">#5EEAD4</color>
     <color name="ecoute">#E5484D</color>
 </resources>
