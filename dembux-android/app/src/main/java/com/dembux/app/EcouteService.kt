@@ -302,9 +302,17 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     /* ---------------- 3. Demander à Dembux et lire la réponse ---------------- */
 
     private fun repondre(question: String) {
+        // Messages (lire, répondre, envoyer) : gérés sur le téléphone, sans passer par le cerveau.
+        premierPlan("Griot réfléchit…")
+        Thread {
+            val local = try { Messagerie.traiter(this, question) } catch (e: Exception) { null }
+            principal.post { if (local != null) dire(local, "fin") else repondreCerveau(question) }
+        }.start()
+    }
+
+    private fun repondreCerveau(question: String) {
         val token = prefs.getString("token", null)
         if (token == null) { dire("Ouvre l'appli Dembux et tape ton code d'abord.", "dodo"); return }
-        premierPlan("Griot réfléchit…")
         historique.add(Message("user", question))
         while (historique.size > 8) historique.removeAt(0)
         Thread {

@@ -38,6 +38,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private const val PERM_MICRO = 1
         private const val PERM_CONTACTS = 2
         private const val PERM_MOT = 3
+        private const val PERM_MESSAGES = 4
     }
 
     private val prefs by lazy { getSharedPreferences("dembux", MODE_PRIVATE) }
@@ -158,6 +159,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         majInterrupteurMot()
         racine.addView(interrupteurMot)
+
+        boutonMessages = texte("", 14f, true, R.color.accent).apply {
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            setOnClickListener { activerMessages() }
+        }
+        majMessages()
+        racine.addView(boutonMessages)
 
         fil = colonne()
         defile = ScrollView(this).apply { addView(fil); isFillViewport = true }
@@ -299,6 +307,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     /* ---------------- Mot magique « Griot » ---------------- */
 
     private var interrupteurMot: TextView? = null
+    private var boutonMessages: TextView? = null
+
+    private val PERMS_MESSAGES = arrayOf(
+        Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CONTACTS
+    )
+
+    private fun messagesOk() = PERMS_MESSAGES.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } &&
+        MessagesEcoute.autorise(this)
+
+    private fun majMessages() {
+        boutonMessages?.text = if (messagesOk()) "✅ Messages SMS et WhatsApp activés pour Griot"
+        else "✉️ Activer les messages (Griot lit et envoie tes SMS et WhatsApp)"
+    }
+
+    /** 1) SMS + contacts, 2) accès aux notifications (pour WhatsApp). */
+    private fun activerMessages() {
+        val manque = PERMS_MESSAGES.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (manque.isNotEmpty()) { requestPermissions(manque.toTypedArray(), PERM_MESSAGES); return }
+        if (!MessagesEcoute.autorise(this)) {
+            statut.text = "Active « Dembux » dans la liste. Si c'est grisé : Réglages > Applis > Dembux > ⋮ > Autoriser les paramètres restreints, puis reviens."
+            try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
+            return
+        }
+        majMessages()
+        statut.text = "C'est prêt. Dis par exemple : « lis mes messages » ou « envoie un message à Karim »."
+    }
 
     private fun majInterrupteurMot() {
         val on = prefs.getBoolean("motMagique", false)
@@ -326,6 +360,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onResume() {
         super.onResume()
+        majMessages()
         // L'appli ouverte utilise le micro : le guet de « Griot » attend qu'on la quitte.
         if (prefs.getBoolean("motMagique", false) && token != null) {
             EcouteService.pause(this, true)
@@ -379,6 +414,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             Actions.enAttente = null
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && act != null) lancerAction(act)
             else statut.text = "Sans accès aux contacts, donne-moi directement le numéro."
+            return
+        }
+        if (requestCode == PERM_MESSAGES) {
+            if (PERMS_MESSAGES.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) activerMessages()
+            else statut.text = "Sans ces autorisations, Griot ne peut pas lire ni envoyer tes SMS."
+            majMessages()
             return
         }
         if (requestCode == PERM_MOT) {
@@ -474,6 +515,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         majMicro()
         statut.text = "Griot réfléchit…"
         Thread {
+            // Messages (lire, répondre, envoyer) : gérés sur le téléphone, sans passer par le cerveau.
+            val local = try { Messagerie.traiter(this, question) } catch (e: Exception) { null }
+            if (local != null) {
+                runOnUiThread {
+                    enAttente = false
+                    majMicro()
+                    val r = Message("assistant", local)
+                    chat.add(r); bulle(r)
+                    statut.text = if (conversation) "Je t'écoute après ma réponse… (« endors-toi » pour couper)" else "Touche la sphère et parle"
+                    parler(local)
+                }
+                return@Thread
+            }
             try {
                 val perso = prefs.getString("consigne", "") ?: ""
                 val consigne = (Actions.CONSIGNE + if (perso.isNotBlank()) "\n$perso" else "").take(600)
