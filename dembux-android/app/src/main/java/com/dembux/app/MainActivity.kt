@@ -531,7 +531,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             try {
                 val perso = prefs.getString("consigne", "") ?: ""
                 val consigne = (Actions.CONSIGNE + if (perso.isNotBlank()) "\n$perso" else "").take(600)
-                val brut = Api.discuter(t, chat, consigne)
+                // ZARAKI répond d'abord (comme Griot) ; les actions sur le téléphone et le secours passent par Dembux.
+                val brut = (if (Actions.estAction(question)) null else Api.zaraki(t, question))
+                    ?: Api.discuter(t, chat, consigne)
                 val (rep, action) = Actions.extraire(brut)
                 runOnUiThread {
                     enAttente = false

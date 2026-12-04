@@ -26,6 +26,11 @@ object Actions {
             "{\"t\":\"itineraire\",\"lieu\":\"\"} {\"t\":\"musique\",\"q\":\"\"} {\"t\":\"web\",\"q\":\"\"} {\"t\":\"whatsapp\",\"texte\":\"\"}. " +
             "Jamais d'action non demandée."
 
+    /** Demande d'action sur le téléphone (ouvrir, appeler, alarme…) : c'est Dembux qui sait la déclencher. */
+    fun estAction(q: String): Boolean = Regex(
+        "\\b(ouvre|ouvrir|lance|lancer|appelle|appeler|telephone a|alarme|reveil|reveille|minuteur|chrono|itineraire|emmene|amene|guide moi|mets|joue|musique|chanson|whatsapp|cherche sur|recherche sur)\\b"
+    ).containsMatchIn(simple(q))
+
     private val motif = Regex("\\[\\[\\s*ACTION\\s*(\\{.*?\\})\\s*\\]\\]", RegexOption.DOT_MATCHES_ALL)
 
     /** Sépare le texte à afficher de l'action éventuelle. */
