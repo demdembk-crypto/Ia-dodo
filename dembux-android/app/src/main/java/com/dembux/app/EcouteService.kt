@@ -305,7 +305,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         // Messages (lire, répondre, envoyer) : gérés sur le téléphone, sans passer par le cerveau.
         premierPlan("Griot réfléchit…")
         Thread {
-            val local = try { Messagerie.traiter(this, question) } catch (e: Exception) { null }
+            val local = try { Sentinelle.vocal(this, question) ?: Messagerie.traiter(this, question) } catch (e: Exception) { null }
             principal.post { if (local != null) dire(local, "fin") else repondreCerveau(question) }
         }.start()
     }

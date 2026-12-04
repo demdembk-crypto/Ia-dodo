@@ -40,6 +40,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private const val PERM_CONTACTS = 2
         private const val PERM_MOT = 3
         private const val PERM_MESSAGES = 4
+        private const val PERM_SENTINELLE = 5
+        private const val REQ_ROLE = 55
     }
 
     private val prefs by lazy { getSharedPreferences("dembux", MODE_PRIVATE) }
@@ -189,10 +191,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // --- Onglets Courses et Suivi : les pages du site, déjà connectées ---
         web = creerWeb()
         reglages = ecranReglages()
+        vueSentinelle = ecranSentinelle()
 
         val contenu = FrameLayout(this)
         contenu.addView(web, FrameLayout.LayoutParams(-1, -1))
         contenu.addView(reglages, FrameLayout.LayoutParams(-1, -1))
+        contenu.addView(vueSentinelle, FrameLayout.LayoutParams(-1, -1))
         contenu.addView(racine, FrameLayout.LayoutParams(-1, -1))
         vueParler = racine
 
@@ -201,8 +205,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setBackgroundColor(getColor(R.color.carte))
         }
         onglets.clear()
-        listOf("Zaraki", "Courses", "Suivi", "Réglages").forEachIndexed { i, titre ->
-            val b = ongletBouton(titre) { montrer(i) }
+        listOf("Zaraki", "Courses", "Suivi", "Sentinelle", "Réglages").forEachIndexed { i, titre ->
+            val b = ongletBouton(titre) { montrer(i) }.apply { textSize = 12f }
             onglets += b
             barre.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
         }
@@ -221,6 +225,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var web: WebView? = null
     private var vueParler: View? = null
     private var reglages: View? = null
+    private var vueSentinelle: View? = null
+    private var ongletActuel = 0
     private val onglets = mutableListOf<TextView>()
     private var pageWeb = ""
 
@@ -229,15 +235,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { action() }
     }
 
-    /** 0 = Zaraki (sphère), 1 = Courses (toutes les courses), 2 = Suivi (quinté & suivi), 3 = Réglages. */
+    /** 0 = Zaraki (sphère), 1 = Courses, 2 = Suivi (quinté & suivi), 3 = Sentinelle, 4 = Réglages. */
     private fun montrer(i: Int) {
+        ongletActuel = i
         vueParler?.visibility = if (i == 0) View.VISIBLE else View.GONE
         web?.visibility = if (i == 1 || i == 2) View.VISIBLE else View.GONE
-        reglages?.visibility = if (i == 3) View.VISIBLE else View.GONE
+        vueSentinelle?.visibility = if (i == 3) View.VISIBLE else View.GONE
+        reglages?.visibility = if (i == 4) View.VISIBLE else View.GONE
         onglets.forEachIndexed { k, b -> b.setTextColor(getColor(if (k == i) R.color.accent else R.color.gris)) }
         val url = when (i) { 1 -> BuildConfig.SERVEUR + "/courses"; 2 -> BuildConfig.SERVEUR + "/"; else -> null }
         if (url != null && url != pageWeb) { pageWeb = url; web?.loadUrl(url) }
-        if (i == 3) { majInterrupteurMot(); majMessages() }
+        if (i == 3) majSentinelle()
+        if (i == 4) { majInterrupteurMot(); majMessages() }
     }
 
     private fun info(t: String) {
@@ -262,6 +271,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         ligneReglage(texte("Voix et consignes de Zaraki (onglet Réglages du site)", 15f, false, R.color.texte)) {
             montrer(2)
         }
+        ligneReglage(texte("🛡️ Sentinelle (onglet Sentinelle)", 15f, false, R.color.texte)) { montrer(3) }
         ligneReglage(texte("Se déconnecter", 15f, false, R.color.gris)) {
             token = null; chat.clear()
             WebStorage.getInstance().deleteAllData()
@@ -325,6 +335,157 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
+    /* ---------------- Sentinelle ---------------- */
+
+    private var sentEtat: TextView? = null
+    private var sentBouton: TextView? = null
+    private var sentProtections: LinearLayout? = null
+    private var sentJournal: LinearLayout? = null
+
+    private fun ecranSentinelle(): View {
+        val col = colonne().apply { setPadding(dp(20), dp(24), dp(20), dp(20)) }
+        col.addView(texte("SENTINELLE", 13f, true, R.color.accent).apply { letterSpacing = 0.15f })
+        sentEtat = texte("", 22f, true, R.color.texte).apply { setPadding(0, dp(6), 0, dp(14)) }
+        col.addView(sentEtat)
+
+        fun carte(v: TextView, action: () -> Unit) = v.apply {
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = getDrawable(R.drawable.carte)
+            setOnClickListener { action() }
+        }
+        sentBouton = carte(texte("", 16f, true, R.color.accent)) {
+            if (Sentinelle.active(this)) { Sentinelle.desactiver(this); info("Sentinelle coupée.") } else activerSentinelle()
+            majSentinelle()
+        }.apply { gravity = Gravity.CENTER }
+        col.addView(sentBouton, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
+
+        col.addView(texte("Protections", 17f, true, R.color.texte).apply { setPadding(0, 0, 0, dp(8)) })
+        sentProtections = colonne()
+        col.addView(sentProtections)
+
+        val boutons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(18)) }
+        boutons.addView(carte(texte("🔍 Contrôler", 14f, true, R.color.accent)) {
+            if (!Sentinelle.active(this)) { info("Active d'abord la sentinelle."); return@carte }
+            info("Contrôle en cours…")
+            Thread {
+                try { SentinelleJob.controler(applicationContext) } catch (_: Exception) {}
+                runOnUiThread { majSentinelle(); info("Contrôle terminé.") }
+            }.start()
+        }.apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+        boutons.addView(carte(texte("🔊 Tester le bip", 14f, true, R.color.accent)) { Sentinelle.bip(true) }
+            .apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+        col.addView(boutons)
+
+        col.addView(texte("Journal des alertes", 17f, true, R.color.texte).apply { setPadding(0, 0, 0, dp(8)) })
+        sentJournal = colonne()
+        col.addView(sentJournal)
+        col.addView(texte("Astuce : dis « Griot, rapport sentinelle » pour l'entendre, ou « Griot, bloque le dernier numéro ».",
+            13f, false, R.color.gris).apply { setPadding(0, dp(14), 0, 0) })
+
+        majSentinelle()
+        return ScrollView(this).apply { addView(col); setBackgroundColor(getColor(R.color.fond)) }
+    }
+
+    private fun filtreAppelsOk(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) return false
+        val rm = getSystemService(android.app.role.RoleManager::class.java) ?: return false
+        return rm.isRoleHeld(android.app.role.RoleManager.ROLE_CALL_SCREENING)
+    }
+
+    private fun batterieOk() = getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
+
+    private fun majSentinelle() {
+        val on = Sentinelle.active(this)
+        val dernier = prefs.getLong("sentinelleDernier", 0L)
+        val heure = if (dernier > 0) java.text.SimpleDateFormat("HH:mm", Locale.FRANCE).format(java.util.Date(dernier)) else "—"
+        sentEtat?.text = if (on) "🛡️ En veille 24 h/24\nDernier contrôle : $heure" else "⚠️ Sentinelle coupée"
+        sentEtat?.setTextColor(getColor(if (on) R.color.texte else R.color.gris))
+        sentBouton?.text = if (on) "Couper la sentinelle" else "🛡️ Activer la sentinelle"
+
+        sentProtections?.let { liste ->
+            liste.removeAllViews()
+            fun ligne(ok: Boolean, titre: String, detail: String, reparer: (() -> Unit)?) {
+                val v = texte((if (ok) "✅ " else "⚠️ ") + titre + "\n" + detail, 14f, false, if (ok) R.color.texte else R.color.accent)
+                v.setPadding(dp(14), dp(12), dp(14), dp(12))
+                v.background = getDrawable(R.drawable.carte)
+                if (!ok && reparer != null) v.setOnClickListener { reparer() }
+                liste.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            }
+            val zOk = prefs.getBoolean("zarakiOk", true)
+            ligne(on && zOk, "Zaraki et serveurs", if (!on) "Surveillance coupée" else if (zOk) "Ils répondent. Redémarrage automatique en cas de panne." else "Zaraki ne répond plus, il redémarre…", null)
+            ligne(on && filtreAppelsOk(), "Appels spam et démarchage",
+                if (filtreAppelsOk()) "${prefs.getInt("appelsBloques", 0)} appel(s) bloqué(s)" else "Touche ici pour activer le filtre d'appels") {
+                prefs.edit().remove("roleDemande").apply(); activerSentinelle()
+            }
+            ligne(on && MessagesEcoute.autorise(this), "SMS, WhatsApp et mails d'arnaque",
+                if (MessagesEcoute.autorise(this)) "${prefs.getInt("messagesSuspects", 0)} message(s) suspect(s) repéré(s)" else "Touche ici pour autoriser la lecture des notifications") {
+                prefs.edit().remove("listenerDemande").apply(); activerSentinelle()
+            }
+            ligne(on, "Applis, accès à l'écran, intrusions", if (on) "Contrôle toutes les 15 minutes" else "Surveillance coupée", null)
+            ligne(batterieOk(), "Veille sans interruption",
+                if (batterieOk()) "Android ne met pas la sentinelle en pause" else "Touche ici pour qu'Android ne l'endorme pas") {
+                prefs.edit().remove("batterieDemandee").apply(); activerSentinelle()
+            }
+        }
+
+        sentJournal?.let { liste ->
+            liste.removeAllViews()
+            val j = Sentinelle.journal(this).take(20)
+            if (j.isEmpty()) liste.addView(texte("Rien à signaler pour l'instant.", 14f, false, R.color.gris))
+            val f = java.text.SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE)
+            for (e in j) {
+                val v = texte(f.format(java.util.Date(e.optLong("t"))) + " · " + e.optString("titre") + "\n" + e.optString("texte"), 13f, false, R.color.texte)
+                v.setPadding(dp(14), dp(10), dp(14), dp(10))
+                v.background = getDrawable(R.drawable.carte)
+                liste.addView(v, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            }
+        }
+    }
+
+    /** Étapes, chacune demandée une fois : autorisations, notifications, filtre d'appels, batterie, puis activation. */
+    private fun activerSentinelle() {
+        val manque = mutableListOf<String>()
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) manque += Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) manque += Manifest.permission.READ_CONTACTS
+        if (manque.isNotEmpty() && !prefs.getBoolean("permsSentDemandees", false)) {
+            prefs.edit().putBoolean("permsSentDemandees", true).apply()
+            requestPermissions(manque.toTypedArray(), PERM_SENTINELLE); return
+        }
+        if (!MessagesEcoute.autorise(this) && !prefs.getBoolean("listenerDemande", false)) {
+            prefs.edit().putBoolean("listenerDemande", true).apply()
+            info("Active « Dembux » dans la liste pour repérer les messages d'arnaque, puis reviens et touche encore Activer.")
+            try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 29 && !filtreAppelsOk() && !prefs.getBoolean("roleDemande", false)) {
+            prefs.edit().putBoolean("roleDemande", true).apply()
+            val rm = getSystemService(android.app.role.RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_CALL_SCREENING)) {
+                @Suppress("DEPRECATION")
+                try { startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_CALL_SCREENING), REQ_ROLE); return } catch (_: Exception) {}
+            }
+        }
+        if (!batterieOk() && !prefs.getBoolean("batterieDemandee", false)) {
+            prefs.edit().putBoolean("batterieDemandee", true).apply()
+            try {
+                @SuppressLint("BatteryLife")
+                val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                startActivity(i); return
+            } catch (_: Exception) {}
+        }
+        Sentinelle.activer(this)
+        Sentinelle.bip(false)
+        info("Sentinelle activée : elle veille 24 h/24.")
+        majSentinelle()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_ROLE) activerSentinelle()
+    }
+
     /* ---------------- Mot magique « Griot » ---------------- */
 
     private var interrupteurMot: TextView? = null
@@ -382,6 +543,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         majMessages()
+        if (Sentinelle.active(this)) Sentinelle.planifier(this)
+        if (ongletActuel == 3) majSentinelle()
         // Nouvelle version sur GitHub ? Dembux propose de l'installer lui-même.
         if (token != null) MiseAJour.verifier(this)
         // L'appli ouverte utilise le micro : le guet de « Griot » attend qu'on la quitte.
@@ -439,6 +602,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else statut.text = "Sans accès aux contacts, donne-moi directement le numéro."
             return
         }
+        if (requestCode == PERM_SENTINELLE) { activerSentinelle(); return }
         if (requestCode == PERM_MESSAGES) {
             if (PERMS_MESSAGES.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) activerMessages()
             else info("Sans ces autorisations, Griot ne peut pas lire ni envoyer tes SMS.")
@@ -540,7 +704,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         statut.text = "Griot réfléchit…"
         Thread {
             // Messages (lire, répondre, envoyer) : gérés sur le téléphone, sans passer par le cerveau.
-            val local = try { Messagerie.traiter(this, question) } catch (e: Exception) { null }
+            val local = try { Sentinelle.vocal(this, question) ?: Messagerie.traiter(this, question) } catch (e: Exception) { null }
             if (local != null) {
                 runOnUiThread {
                     enAttente = false

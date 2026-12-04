@@ -41,6 +41,7 @@ class MessagesEcoute : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        try { Hameconnage.analyser(this, sbn) } catch (_: Exception) {}
         try { lire(sbn) } catch (_: Exception) {}
     }
 
