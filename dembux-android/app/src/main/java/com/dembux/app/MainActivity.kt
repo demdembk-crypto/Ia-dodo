@@ -67,10 +67,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         ecouterAuDemarrage = intent?.getBooleanExtra(EXTRA_ECOUTER, false) == true
         if (token == null) ecranCode() else ecranPrincipal()
+        intent?.let { MiseAJour.statut(this, it) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (MiseAJour.statut(this, intent)) return
         if (intent.getBooleanExtra(EXTRA_ECOUTER, false) && token != null && ::micro.isInitialized) { montrer(true); conversation = true; ecouter() }
     }
 
@@ -361,6 +363,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         majMessages()
+        // Nouvelle version sur GitHub ? Dembux propose de l'installer lui-même.
+        if (token != null) MiseAJour.verifier(this)
         // L'appli ouverte utilise le micro : le guet de « Griot » attend qu'on la quitte.
         if (prefs.getBoolean("motMagique", false) && token != null) {
             EcouteService.pause(this, true)
