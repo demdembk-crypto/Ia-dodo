@@ -11,8 +11,8 @@ android {
         applicationId = "com.mbaku.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "2.0"
+        versionCode = 5
+        versionName = "2.1"
         buildConfigField("int", "NUMERO", System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         // Cerveau MBAKU (Railway). Aucun secret dans l'appli : le téléphone crée sa propre clé au premier lancement.
         buildConfigField("String", "CERVEAU", "\"https://mbaku-production.up.railway.app\"")

@@ -106,6 +106,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         actif = true
         tts = TextToSpeech(this, this)
         principal.postDelayed(releveAnnonces, 20_000)
+        principal.postDelayed(surveillanceMicro, 3_000)
         verrou = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mbaku:ecoute").apply { setReferenceCounted(false); acquire() }
     }
@@ -140,8 +141,49 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    /* ---------------- Pause automatique pendant un appel ---------------- */
+
+    /** true quand un appel (téléphone, WhatsApp, appel vocal avec Claude…) utilise le micro. */
+    @Volatile private var enPause = false
+
+    private fun appelEnCours(): Boolean {
+        val mode = try { audio.mode } catch (_: Exception) { AudioManager.MODE_NORMAL }
+        if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_RINGTONE) return true
+        // Une autre appli enregistre en mode « conversation » (appels vocaux sur Internet).
+        return try {
+            audio.activeRecordingConfigurations.any { it.clientAudioSource == android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION }
+        } catch (_: Exception) { false }
+    }
+
+    /** Toutes les 2 secondes : Mbaku se tait et lâche le micro pendant un appel, puis reprend tout seul. */
+    private val surveillanceMicro = object : Runnable {
+        override fun run() {
+            if (!actif) return
+            val appel = appelEnCours()
+            if (appel && !enPause) {
+                enPause = true
+                enConversation = false
+                try { reco?.cancel() } catch (_: Exception) {}
+                try { tts?.stop() } catch (_: Exception) {}
+                arreterGuet()
+                couperBip(false)
+                Etat.niveau = 0f
+                Etat.phase(Phase.VEILLE, "En pause pendant ton appel")
+                premierPlan("En pause : un appel utilise le micro")
+            } else if (!appel && enPause) {
+                enPause = false
+                occupe = false
+                // Ce qui est arrivé pendant l'appel (vidéo prête, fin de concentration…) est dit maintenant.
+                val enRetard = enAttente.removeFirstOrNull()
+                if (enRetard != null) { occupe = true; dire(enRetard, "annonce") } else guetter()
+            }
+            principal.postDelayed(this, 2_000)
+        }
+    }
+
     override fun onDestroy() {
         principal.removeCallbacks(releveAnnonces)
+        principal.removeCallbacks(surveillanceMicro)
         couperBip(false)
         actif = false
         arreterGuet()
@@ -241,6 +283,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     private fun guetter() {
         couperBip(false)
+        if (enPause) return
         val m = modele ?: return
         occupe = false
         enConversation = false
@@ -288,6 +331,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     /* ---------------- 2. Écouter ta demande ---------------- */
 
     private fun ecouterDemande() {
+        if (enPause) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { dire("La reconnaissance vocale n'est pas disponible sur ce téléphone.", "dodo"); return }
         if (derniereParole == 0L || !enConversation) derniereParole = System.currentTimeMillis()
         reco?.destroy()
@@ -388,6 +432,8 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     private fun dire(t: String, id: String) {
         couperBip(false)
+        // Pendant un appel, Mbaku garde ce qu'il avait à dire pour après.
+        if (enPause) { if (id == "annonce") enAttente.addLast(t); return }
         val propre = t.replace(Regex("[*#_`>]"), "").replace(Regex("\\s+"), " ").trim()
         Etat.reponse(propre)
         Etat.phase(Phase.PAROLE)
@@ -398,7 +444,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun apresParole(id: String?) {
-        if (!actif) return
+        if (!actif || enPause) return
         enAttente.removeFirstOrNull()?.let { dire(it, "annonce"); return }
         when (id) {
             "oui" -> ecouterDemande()
