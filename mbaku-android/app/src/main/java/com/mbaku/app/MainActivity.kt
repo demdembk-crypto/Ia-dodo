@@ -49,6 +49,27 @@ class MainActivity : Activity() {
     private lateinit var puceInternet: TextView
     private lateinit var reglages: LinearLayout
     private lateinit var comptes: TextView
+    private lateinit var accueil: View
+    private lateinit var voile: View
+    private lateinit var bandeau: TextView
+    private lateinit var pages: List<Page>
+    private lateinit var onglets: List<TextView>
+    private var pageCourante = -1
+
+    /** Affiche une page : 0 Accueil (l'orbe), 1 Quinté, 2 Sentinelle, 3 YouTube & TikTok. */
+    private fun montrer(i: Int) {
+        if (i == pageCourante) return
+        pageCourante = i
+        accueil.visibility = if (i == 0) View.VISIBLE else View.GONE
+        voile.visibility = if (i == 0) View.GONE else View.VISIBLE
+        bandeau.visibility = if (i == 0) View.GONE else View.VISIBLE
+        pages.forEachIndexed { k, pg -> pg.vue.visibility = if (k == i - 1) View.VISIBLE else View.GONE }
+        onglets.forEachIndexed { k, o ->
+            o.setTextColor(if (k == i) OR_CLAIR else GRIS)
+            o.background = if (k == i) verre(20f, 0x33F2C46D, 0x00000000) else null
+        }
+        if (i > 0) pages[i - 1].rafraichir()
+    }
     private var etatComptes: Map<String, Cerveau.Compte>? = null
 
     private val OR = Color.rgb(242, 196, 109)
@@ -73,7 +94,7 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(px(24), px(44), px(24), px(28))
+            setPadding(px(24), px(44), px(24), px(100))
         }
 
         // En-tête : nom espacé en or + date.
@@ -122,11 +143,42 @@ class MainActivity : Activity() {
         col.addView(texte("Touche l'orbe ou dis « Mbaku »", 11f, Color.argb(120, 200, 190, 230)).apply { setPadding(0, px(12), 0, 0) })
 
         racine.addView(col, FrameLayout.LayoutParams(-1, -1))
+        accueil = col
+
+        // Pages Quinté, Sentinelle, YouTube & TikTok : par-dessus l'orbe, assombrie.
+        voile = View(this).apply { setBackgroundColor(Color.argb(215, 7, 6, 13)); visibility = View.GONE }
+        racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
+        val ui = Ui(this)
+        pages = listOf(PageQuinte(this, ui), PageSentinelle(this, ui) { requestPermissions(it, 2) }, PageReseaux(this, ui))
+        for (pg in pages) { pg.vue.visibility = View.GONE; racine.addView(pg.vue, FrameLayout.LayoutParams(-1, -1)) }
+
+        // Bandeau vocal sur les pages : Mbaku écoute partout ; touche-le pour parler.
+        bandeau = TextView(this).apply {
+            textSize = 13f; setTextColor(OR_CLAIR); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            setPadding(px(16), px(10), px(16), px(10)); background = verre(22f, 0x337C5CFF, 0x55F2C46D)
+            visibility = View.GONE; setOnClickListener { parler() }
+        }
+        racine.addView(bandeau, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = px(14); rightMargin = px(14); bottomMargin = px(84) })
+
+        // Barre de navigation en bas.
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            background = verre(26f, 0xE6120C22.toInt(), 0x33F2C46D)
+            setPadding(px(6), px(6), px(6), px(6))
+        }
+        onglets = listOf("◉\nMbaku", "🏇\nQuinté", "🛡\nSentinelle", "▶\nVidéos").mapIndexed { i, t ->
+            texte(t, 11f, GRIS, gras = true).apply {
+                setPadding(0, px(6), 0, px(6)); setLineSpacing(0f, 1.1f)
+                setOnClickListener { Etat.page(i) }
+            }.also { nav.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+        }
+        racine.addView(nav, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = px(12); rightMargin = px(12); bottomMargin = px(14) })
         setContentView(racine)
+        montrer(0)
 
         // Toucher l'orbe = parler.
         racine.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_UP && orbe.touche(e.x, e.y)) { parler(); true } else e.action == MotionEvent.ACTION_DOWN
+            if (pageCourante == 0 && e.action == MotionEvent.ACTION_UP && orbe.touche(e.x, e.y)) { parler(); true } else e.action == MotionEvent.ACTION_DOWN
         }
 
         // Apparition en douceur.
@@ -138,6 +190,7 @@ class MainActivity : Activity() {
         super.onResume()
         Etat.abonner(maj)
         principal.post(horloge)
+        if (pageCourante > 0) pages[pageCourante - 1].rafraichir()
         construireReglages()
         Thread {
             val c = Cerveau.comptes(this)
@@ -162,10 +215,18 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         construireReglages()
         demarrerEcoute()
+        if (requestCode == 2) (pages[1] as PageSentinelle).activer()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PageSentinelle.REQ_ROLE) (pages[1] as PageSentinelle).activer()
     }
 
     private fun permissionsDeBase(): List<String> {
-        val l = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS)
+        val l = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_SMS,
+            Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE)
         if (Build.VERSION.SDK_INT >= 33) l += Manifest.permission.POST_NOTIFICATIONS
         return l
     }
@@ -191,7 +252,9 @@ class MainActivity : Activity() {
     /* ---------------- Affichage ---------------- */
 
     private fun rafraichir() {
+        if (::onglets.isInitialized && Etat.page != pageCourante) montrer(Etat.page)
         val p = Etat.phase
+        if (::bandeau.isInitialized) bandeau.text = "◉  " + p.libelle + (if (Etat.reponse.isNotBlank()) "  ·  " + Etat.reponse else "")
         phase.text = p.libelle
         phase.setTextColor(if (p == Phase.ERREUR) Color.rgb(255, 140, 140) else OR_CLAIR)
         detail.text = Etat.detail

@@ -1,4 +1,4 @@
-// MBAKU - cerveau en ligne (v1.3)
+// MBAKU - cerveau en ligne (v2.0) : la seule voix ; Zaraki reste le cerveau des courses et du foot.
 // Assistant personnel 100 % vocal, à part de Zaraki : concentration, conseils, recherches Internet.
 // Les messages (SMS, WhatsApp) sont gérés sur le téléphone : rien ne passe ici.
 // Routes : GET / (santé)  POST /appairer {cle}  POST /ask {message} (Authorization: Bearer <cle>)
@@ -74,6 +74,10 @@ function personnalite() {
     "Tu es chaleureux, motivant et franc : si tu ne sais pas, tu le dis. " +
     "Nous sommes le " + maintenant() + " (heure de Paris). " +
     (souvenirs.length ? "Ce que tu sais de lui : " + souvenirs.slice(-30).join(" ; ") + ". " : "") +
+    "Tu peux agir sur son téléphone : si on te demande une action, réponds une phrase courte puis ajoute à la toute fin une seule ligne " +
+    "[[ACTION {json}]]. Formats : {\"t\":\"ouvrir\",\"app\":\"nom\"} {\"t\":\"appeler\",\"nom\":\"contact\",\"num\":\"\"} " +
+    "{\"t\":\"alarme\",\"h\":7,\"m\":30} {\"t\":\"minuteur\",\"s\":300} {\"t\":\"itineraire\",\"lieu\":\"\"} " +
+    "{\"t\":\"musique\",\"q\":\"\"} {\"t\":\"web\",\"q\":\"\"}. Jamais d'action non demandée. " +
     "Si la question demande une information récente ou que tu ne connais pas avec certitude (actualité, résultats, météo, prix, horaires, " +
     "une personne, un événement, un produit), réponds UNIQUEMENT par : RECHERCHE: suivi de la requête à chercher sur Internet."
   );
@@ -210,6 +214,18 @@ async function repondre(question: string): Promise<{ reponse: string; recherche:
     return { reponse: "C'est fait, j'ai tout effacé.", recherche: false };
   }
 
+  // Courses, Pick 5, duel, foot : Zaraki répond, Mbaku garde la conversation.
+  if (SUJET_ZARAKI.test(q)) {
+    const rz = await demanderZaraki(q);
+    if (rz) {
+      const reponse = nettoyer(rz);
+      historique.push({ role: "user", content: q }, { role: "assistant", content: reponse });
+      historique = historique.slice(-40);
+      await ecrire("historique", historique);
+      return { reponse, recherche: false, source: "zaraki" } as any;
+    }
+  }
+
   const reseaux = await contexteReseaux(q);
   const messages = [{ role: "system", content: personnalite() + reseaux }, ...historique.slice(-12), { role: "user", content: q }];
   let brut = await discuter(messages);
@@ -224,6 +240,92 @@ async function repondre(question: string): Promise<{ reponse: string; recherche:
   historique = historique.slice(-40);
   await ecrire("historique", historique);
   return { reponse, recherche };
+}
+
+/* ---------------- Zaraki : le cerveau des courses et du foot ---------------- */
+// Mbaku est la seule voix ; pour le quinté, le Pick 5, le duel et le foot, il passe la main à Zaraki.
+const ZARAKI = env.ZARAKI_URL || "https://zaraki-production-8f6674db.up.railway.app";
+
+async function zaraki(chemin: string, init: RequestInit = {}, delai = 90_000): Promise<any> {
+  const r = await fetch(ZARAKI + chemin, {
+    ...init,
+    headers: { Authorization: "Bearer " + (env.ZARAKI_TOKEN || ""), "Content-Type": "application/json", ...(init.headers || {}) },
+    signal: AbortSignal.timeout(delai),
+  });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok && !j?.reponse) throw new Error(j?.erreur || "Zaraki HTTP " + r.status);
+  return j;
+}
+
+const SUJET_ZARAKI =
+  /quint[eé]|tierc[eé]|pick ?5|pmu|turf|hippodrome|cheva(l|ux)|course(s)? (du jour|de ce soir|d'aujourd'hui|de demain)|r[eé]union \d|\br\d+ ?c\d+\b|\bpartants?\b|outsider|\bcotes?\b|driver|jockey|entra[iî]neur|arriv[ée]e|duel|zaraki|griot|foot|match|ligue \d|champions league|ligue des champions|buteur|\bpronos?\b|pronostic|paris sportif|psg|\bom\b|real madrid|barça|barca/i;
+
+async function demanderZaraki(q: string): Promise<string | null> {
+  try {
+    const j = await zaraki("/ask", { method: "POST", body: JSON.stringify({ message: q }) });
+    return j?.reponse ? String(j.reponse) : null;
+  } catch (e: any) {
+    console.log("Zaraki indisponible : " + (e?.message || e));
+    return null;
+  }
+}
+
+/** Page Quinté de l'appli : la course du jour analysée par Zaraki, le duel et le bilan. */
+async function pageQuinte() {
+  const [piste, duel, suivi] = await Promise.all([
+    zaraki("/piste").catch((e) => ({ erreur: e?.message || String(e) })),
+    zaraki("/duel").catch(() => null),
+    zaraki("/suivi").catch(() => null),
+  ]);
+  const cl: any[] = piste?.classement || [];
+  const parNum = new Map(cl.map((l: any) => [l.num, l]));
+  const ligne = (n: number) => {
+    const l: any = parNum.get(n) || {};
+    return { num: n, cheval: l.cheval || "", score: l.score ?? null, cote: l.cote ?? null, signal: l.signal || "", avis: l.avis || "", musique: l.musique || "" };
+  };
+  return {
+    erreur: piste?.erreur || null,
+    course: piste?.erreur ? null : {
+      reunion: piste.reunion, nom: piste.course, hippodrome: piste.hippodrome, heure: piste.heure, distance: piste.distance,
+      discipline: piste.discipline, terrain: piste.terrain, quinte: piste.quinte, partants: cl.length,
+      ouverture: piste.ouverture?.niveau || "", raisons: piste.ouverture?.raisons || [],
+    },
+    selection: (piste?.selection || []).map(ligne),
+    outsiders: (piste?.outsiders || []).map(ligne),
+    monDuel: piste?.duel || null,
+    duel: duel ? { regle: duel.regle, total: duel.total, semaine: duel.semaine, enAttente: (duel.en_attente || []).length } : null,
+    bilan: suivi ? {
+      courses: suivi.courses, gagnantDans5: suivi.gagnant_dans_les_5, tierceDans5: suivi.tierce_dans_les_5,
+      moyenneDans5: suivi.moyenne_dans_les_5, quinte: suivi.quinte,
+    } : null,
+  };
+}
+
+async function pageReseaux() {
+  const comptes = await etatComptes();
+  const lire1 = async (f: () => Promise<string>) => { try { return await f(); } catch (e: any) { return "Lecture impossible : " + (e?.message || e); } };
+  const p = await lire<Programme | null>("programme", null);
+  const prochain = (() => {
+    // Mardi et vendredi, 17 h 07 (heure de Paris).
+    const now = new Date();
+    for (let k = 0; k < 8; k++) {
+      const d = new Date(now.getTime() + k * 86_400_000);
+      const jour = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "long" }).format(d);
+      if (jour === "mardi" || jour === "vendredi") {
+        const heure = Number(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "numeric", hour12: false }).format(now));
+        if (k === 0 && heure >= 17) continue;
+        return new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long" }).format(d) + " vers 17 h";
+      }
+    }
+    return "";
+  })();
+  return {
+    youtube: { ...comptes.youtube, stats: comptes.youtube.connecte ? await lire1(statsYoutube) : "" },
+    tiktok: { ...comptes.tiktok, stats: comptes.tiktok.connecte ? await lire1(statsTiktok) : "" },
+    prochaineVideo: prochain,
+    derniereVideo: p ? { titre: p.titre, statut: p.statut, quand: p.quand, resultats: p.resultats || null } : null,
+    rythme: "2 vidéos par semaine (mardi et vendredi), annoncées 1 heure avant",
+  };
 }
 
 /* ---------------- YouTube et TikTok ---------------- */
@@ -523,7 +625,7 @@ Bun.serve({
     try {
       if (req.method === "GET" && url.pathname === "/") {
         const app = await lire<{ empreinte?: string; depuis?: string }>("appareil", {});
-        return json({ nom: "MBAKU", version: "1.3", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
+        return json({ nom: "MBAKU", version: "2.0", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
       }
 
       // Premier lancement de l'appli : le téléphone crée sa propre clé secrète et s'enregistre.
@@ -656,6 +758,15 @@ Bun.serve({
         return json({ reponse: `C'est annulé : la vidéo « ${p.titre} » ne sera pas publiée.` });
       }
 
+      if (req.method === "GET" && url.pathname === "/quinte") {
+        if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
+        return json(await pageQuinte());
+      }
+      if (req.method === "GET" && url.pathname === "/reseaux") {
+        if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
+        return json(await pageReseaux());
+      }
+
       if (req.method === "POST" && url.pathname === "/ask") {
         if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
         const { message } = (await req.json().catch(() => ({}))) as { message?: string };
@@ -671,4 +782,4 @@ Bun.serve({
   },
 });
 
-console.log("MBAKU en ligne (v1.3) — stockage " + (s3 ? "durable" : "mémoire seulement"));
+console.log("MBAKU en ligne (v2.0) — stockage " + (s3 ? "durable" : "mémoire seulement"));

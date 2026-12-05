@@ -350,7 +350,9 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         Thread {
             // D'abord ce qui se règle sur le téléphone (rien ne part sur Internet).
             val local = try {
-                Concentration.traiter(this, q) { annonce -> principal.post { annoncer(annonce) } }
+                Navigation.traiter(q)
+                    ?: Concentration.traiter(this, q) { annonce -> principal.post { annoncer(annonce) } }
+                    ?: Sentinelle.vocal(this, q)?.also { if (it.contains("page Sentinelle")) Etat.page(2) }
                     ?: Reseaux.traiter(this, q)
                     ?: Messagerie.traiter(this, q)
                     ?: heure(q)
@@ -360,7 +362,12 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                 Etat.phase(Phase.RECHERCHE)
             }
             val r = Cerveau.demander(this, q)
-            principal.post { dire(r.texte, "fin") }
+            // Le cerveau peut demander une action sur le téléphone (ouvrir une appli, appeler, alarme…).
+            val (texte, action) = Actions.extraire(r.texte)
+            principal.post {
+                val souci = action?.let { try { Actions.executer(this, it) {} } catch (e: Exception) { "Je n'ai pas pu le faire." } }
+                dire(listOfNotNull(texte.ifBlank { null }, souci).joinToString(" ").ifBlank { "C'est fait." }, "fin")
+            }
         }.start()
     }
 

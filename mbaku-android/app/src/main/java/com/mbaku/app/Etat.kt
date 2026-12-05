@@ -21,6 +21,10 @@ object Etat {
     @Volatile var detail = ""; private set
     /** Niveau du micro (0..1), pour faire vibrer l'orbe pendant que tu parles. */
     @Volatile var niveau = 0f
+    /** Page affichée : 0 Accueil, 1 Quinté, 2 Sentinelle, 3 YouTube & TikTok (changeable à la voix). */
+    @Volatile var page = 0; private set
+    /** Action téléphone demandée par le cerveau, exécutée par l'écran s'il est ouvert. */
+    @Volatile var actionEnAttente: org.json.JSONObject? = null
 
     private val principal = Handler(Looper.getMainLooper())
     private val abonnes = mutableSetOf<() -> Unit>()
@@ -31,6 +35,7 @@ object Etat {
     fun phase(p: Phase, detail: String = "") { phase = p; this.detail = detail; prevenir() }
     fun entendu(t: String) { entendu = t; prevenir() }
     fun reponse(t: String) { reponse = t; prevenir() }
+    fun page(p: Int) { page = p; prevenir() }
 
     private fun prevenir() = principal.post { abonnes.toList().forEach { it() } }
 }

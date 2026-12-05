@@ -90,6 +90,13 @@ object Cerveau {
         }
     } catch (e: Exception) { emptyList() }
 
+    /** Page Quinté (analyse de Zaraki, duel, bilan) ou page YouTube & TikTok. null si injoignable. */
+    fun page(c: Context, chemin: String): JSONObject? = try {
+        appairer(c)
+        val (code, j) = requete("GET", chemin, null, cle(c))
+        if (code in 200..299) j else null
+    } catch (e: Exception) { null }
+
     fun annulerVideo(c: Context): String = try {
         appairer(c)
         post("/video/annuler", JSONObject(), cle(c)).second.optString("reponse").ifEmpty { "Je n'ai pas pu annuler." }
