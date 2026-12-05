@@ -41,7 +41,7 @@ jobs:
       - name: Outils (voix, image, police)
         run: |
           pip install -q edge-tts==7.2.3 pillow==11.0.0
-          sudo apt-get install -y -qq ffmpeg > /dev/null
+          sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
           mkdir -p mbaku-videos/polices
           for f in ExtraBold Bold Medium; do
             curl -sfL -o mbaku-videos/polices/Montserrat-$f.ttf \

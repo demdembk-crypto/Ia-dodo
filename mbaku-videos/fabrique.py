@@ -171,9 +171,10 @@ def fabriquer(script, sortie, sans_voix=False):
     debut_phrase = [mots[a][1] if a < len(mots) else 0 for a, _ in bornes]
 
     images = illustrations(script, phrases, tmp)
-    if images:
+    if not images:
+        print("Illustrations IA indisponibles : version dessin animé (emojis, formes et couleurs en mouvement)")
+    if os.environ.get("MBAKU_STYLE") != "orbe":
         return rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total, sortie)
-    print("Illustrations indisponibles : décor Mbaku animé à la place")
 
     ciel = fond()
     aurore = halo(1500, VIOLET, 0.55)
@@ -288,10 +289,10 @@ def illustrations(script, phrases, dossier):
                + f"?width=1080&height=1920&nologo=true&model=flux&seed={random.randint(1, 10**6)}")
         chemin = os.path.join(dossier, f"image{i}.jpg")
         ok = False
-        for essai in range(3):
+        for essai in range(1):
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "Mbaku/1.0"})
-                with urllib.request.urlopen(req, timeout=120) as r, open(chemin, "wb") as f:
+                with urllib.request.urlopen(req, timeout=40) as r, open(chemin, "wb") as f:
                     f.write(r.read())
                 im = Image.open(chemin).convert("RGB")
                 if im.width < 300:
@@ -349,6 +350,107 @@ def degrade_bas():
     return v
 
 
+# ---------------- Mode « dessin animé » (sans images IA) ----------------
+
+EMOJI_POLICE = "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+MOTS_EMOJI = [
+    ("robot", "🤖"), ("humano", "🤖"), ("chat", "🐱"), ("félin", "🐱"), ("chien", "🐶"), ("oiseau", "🐦"), ("poisson", "🐟"),
+    ("requin", "🦈"), ("baleine", "🐋"), ("dauphin", "🐬"), ("singe", "🐒"), ("lion", "🦁"), ("ours", "🐻"), ("insecte", "🐞"),
+    ("abeille", "🐝"), ("dinosaure", "🦖"), ("fossile", "🦴"), ("espace", "🚀"), ("fusée", "🚀"), ("lune", "🌕"), ("mars", "🪐"),
+    ("planète", "🪐"), ("étoile", "⭐"), ("soleil", "☀️"), ("satellite", "🛰️"), ("astronaute", "👨‍🚀"), ("record", "🏆"),
+    ("guinness", "🏆"), ("champion", "🏆"), ("victoire", "🥇"), ("médaille", "🥇"), ("foot", "⚽"), ("match", "⚽"), ("but", "⚽"),
+    ("basket", "🏀"), ("tennis", "🎾"), ("course", "🏃"), ("vélo", "🚴"), ("voiture", "🚗"), ("avion", "✈️"), ("train", "🚄"),
+    ("bateau", "🚢"), ("argent", "💰"), ("euro", "💶"), ("dollar", "💵"), ("prix", "🏷️"), ("ia", "🧠"), ("intelligence", "🧠"),
+    ("cerveau", "🧠"), ("ordinateur", "💻"), ("téléphone", "📱"), ("internet", "🌐"), ("jeu", "🎮"), ("musique", "🎵"), ("danse", "💃"),
+    ("dansé", "💃"), ("film", "🎬"), ("cinéma", "🎬"), ("livre", "📚"), ("école", "🏫"), ("cuisine", "🍳"), ("pizza", "🍕"),
+    ("chocolat", "🍫"), ("café", "☕"), ("océan", "🌊"), ("mer", "🌊"), ("pluie", "🌧️"), ("neige", "❄️"), ("froid", "🥶"),
+    ("chaud", "🔥"), ("feu", "🔥"), ("volcan", "🌋"), ("arbre", "🌳"), ("forêt", "🌲"), ("fleur", "🌸"), ("terre", "🌍"),
+    ("monde", "🌍"), ("ville", "🏙️"), ("chine", "🇨🇳"), ("japon", "🇯🇵"), ("france", "🇫🇷"), ("paris", "🗼"), ("usa", "🇺🇸"),
+    ("américain", "🇺🇸"), ("chercheur", "🔬"), ("scientifique", "🔬"), ("science", "🔬"), ("découverte", "🔍"), ("médecin", "🩺"),
+    ("seconde", "⏱️"), ("vitesse", "⚡"), ("rapide", "⚡"), ("électrique", "🔋"), ("énergie", "⚡"), ("bébé", "👶"), ("fête", "🎉"),
+    ("anniversaire", "🎂"), ("idée", "💡"), ("question", "🤔"), ("imaginez", "🤩"), ("incroyable", "🤯"), ("drôle", "😂"),
+    ("rire", "😂"), ("amour", "❤️"), ("cœur", "❤️"), ("sommeil", "😴"), ("mange", "😋"),
+]
+PALETTES = [((255, 94, 98), (255, 195, 113)), ((86, 204, 242), (47, 128, 237)), ((168, 85, 247), (236, 72, 153)),
+            ((52, 211, 153), (16, 185, 129)), ((251, 191, 36), (245, 101, 101)), ((99, 102, 241), (14, 165, 233))]
+
+
+def emoji_de(phrase, defaut, eviter=None):
+    t = phrase.lower()
+    trouves = [e for mot, e in MOTS_EMOJI if mot in t]
+    for e in trouves:
+        if e != eviter:
+            return e
+    return trouves[0] if trouves else defaut
+
+
+_cache_emoji = {}
+
+
+def image_emoji(e, taille):
+    cle = (e, taille)
+    if cle not in _cache_emoji:
+        try:
+            f = ImageFont.truetype(EMOJI_POLICE, 109)
+            im = Image.new("RGBA", (180, 160), (0, 0, 0, 0))
+            ImageDraw.Draw(im).text((10, 10), e, font=f, embedded_color=True)
+            im = im.crop(im.getbbox() or (0, 0, 1, 1))
+            k = taille / max(im.width, im.height)
+            _cache_emoji[cle] = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+        except Exception:
+            _cache_emoji[cle] = None
+    return _cache_emoji[cle]
+
+
+def scene_dessin(t, idx, age, emojis, palettes, taches):
+    """Fond coloré qui ondule, taches de couleur en mouvement, gros emoji qui rebondit et confettis."""
+    c1, c2 = palettes[idx % len(palettes)]
+    fond_img = Image.new("RGB", (L // 8, H // 8))
+    px = fond_img.load()
+    ox = math.sin(t * 0.7) * 0.3
+    for y in range(H // 8):
+        for x in range(0, L // 8):
+            k = max(0.0, min(1.0, (y / (H / 8)) * 0.85 + (x / (L / 8)) * 0.25 * math.sin(t * 0.5 + ox)))
+            px[x, y] = tuple(int(c1[j] * (1 - k) + c2[j] * k * 0.55) for j in range(3))
+    im = fond_img.resize((L, H), Image.BILINEAR).convert("RGBA")
+    # Taches lumineuses qui se promènent.
+    for j, (tache, vx, vy, ph) in enumerate(taches):
+        x = int(L / 2 + math.sin(t * vx + ph) * L * 0.45 - tache.width / 2)
+        y = int(H * 0.35 + math.cos(t * vy + ph) * H * 0.3 - tache.height / 2)
+        im.alpha_composite(tache, (x, y))
+    # Confettis / petits emojis qui flottent.
+    d = ImageDraw.Draw(im)
+    rnd = random.Random(idx * 97)
+    for k in range(26):
+        x0, v, ph, tl = rnd.uniform(0, L), rnd.uniform(60, 160), rnd.uniform(0, 6.28), rnd.uniform(10, 22)
+        y = (rnd.uniform(0, H) - t * v) % H
+        x = x0 + 30 * math.sin(t * 1.3 + ph)
+        coul = (255, 255, 255) if k % 3 else OR_CLAIR
+        if k % 2:
+            d.ellipse([x - tl / 2, y - tl / 2, x + tl / 2, y + tl / 2], fill=coul)
+        else:
+            a = t * 3 + ph
+            pts = [(x + tl * math.cos(a + q * 2.094), y + tl * math.sin(a + q * 2.094)) for q in range(3)]
+            d.polygon(pts, fill=coul)
+    # Le gros emoji de la scène : arrive en rebondissant, puis se dandine.
+    e = image_emoji(emojis[idx], 460)
+    if e is not None:
+        k = rebond(age / 0.45)
+        bob = math.sin(t * 4.2) * 22
+        ecrase = 1 + 0.06 * math.sin(t * 8.4)
+        w, h = max(1, int(e.width * k * ecrase)), max(1, int(e.height * k / ecrase))
+        e2 = e.resize((w, h), Image.BILINEAR).rotate(math.sin(t * 2.6) * 9, resample=Image.BICUBIC, expand=True)
+        cx, cy = L // 2, int(H * 0.33 + bob)
+        # Ombre au sol.
+        ombre = Image.new("RGBA", (360, 70), (0, 0, 0, 0))
+        ImageDraw.Draw(ombre).ellipse([0, 0, 359, 69], fill=(0, 0, 0, 70))
+        sw = max(1, int(360 * (0.8 - bob / 200)))
+        ombre = ombre.resize((sw, 50))
+        im.alpha_composite(ombre, (cx - sw // 2, int(H * 0.33) + 250))
+        im.alpha_composite(e2, (cx - e2.width // 2, cy - e2.height // 2))
+    return im.convert("RGB")
+
+
 def rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total, sortie):
     voile = degrade_bas()
     badge = orbe(34)
@@ -361,6 +463,18 @@ def rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total,
     poussieres = [(rnd.uniform(0, L), rnd.uniform(0, H), rnd.uniform(14, 40), rnd.uniform(2, 5), rnd.uniform(0, 6.28)) for _ in range(40)]
     texte_brut = [p.split() for p in phrases]
     fins = debut_phrase[1:] + [total]
+    defaut = script.get("emoji") or "✨"
+    emojis = [script.get("emoji") or emoji_de(phrases[0], defaut)]
+    for p in phrases[1:]:
+        emojis.append(emoji_de(p, "✨", eviter=emojis[-1]))
+    palettes = PALETTES[random.randrange(len(PALETTES)):] + PALETTES
+    taches = [(halo(700, c, 0.35), rnd.uniform(0.2, 0.5), rnd.uniform(0.2, 0.45), rnd.uniform(0, 6.28))
+              for c in [(255, 255, 255), OR, VIOLET]]
+
+    def vue(j, a):
+        if images:
+            return cadre(images[j], a, (fins[j] - (0.0 if j == 0 else debut_phrase[j])) + 0.4, j)
+        return scene_dessin(t, j, a, emojis, palettes, taches)
 
     proc = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{L}x{H}", "-r", str(IPS), "-i", "-",
@@ -376,10 +490,10 @@ def rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total,
         age = t - debut
 
         # Image de la scène, avec mouvement de caméra ; fondu enchaîné sur la scène précédente.
-        img = cadre(images[idx], age, fin - debut + 0.4, idx)
-        if idx > 0 and age < 0.35:
-            prec = cadre(images[idx - 1], t - (0.0 if idx == 1 else debut_phrase[idx - 1]), debut - (0.0 if idx == 1 else debut_phrase[idx - 1]) + 0.4, idx - 1)
-            img = Image.blend(prec, img, adoucir(age / 0.35))
+        img = vue(idx, age)
+        if idx > 0 and age < 0.3:
+            prec = vue(idx - 1, t - (0.0 if idx == 1 else debut_phrase[idx - 1]))
+            img = Image.blend(prec, img, adoucir(age / 0.3))
         im = img.convert("RGBA")
         im.alpha_composite(voile)
         d = ImageDraw.Draw(im)
@@ -403,7 +517,7 @@ def rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total,
         fnt = f_accroche if idx == 0 else f_texte
         lignes = lignes_de_mots(texte_brut[idx], fnt, L - 130)
         hl = int(fnt.size * 1.2)
-        y = int(H * (0.60 if idx else 0.50)) - (len(lignes) * hl) // 2
+        y = int(H * 0.62) - (len(lignes) * hl) // 2
         if idx == 0:  # l'accroche arrive avec un zoom
             y += int(60 * (1 - rebond(age / 0.4)))
         # Panneau sombre translucide derrière les sous-titres (lisible sur n'importe quelle image).
