@@ -139,8 +139,12 @@ def ecrire_centre(d, y, texte, fnt, couleur, ombre=True):
 # ---------------- Montage ----------------
 
 def fabriquer(script, sortie, sans_voix=False):
-    accroche = script.get("accroche") or script["titre"]
-    phrases = [accroche] + list(script["phrases"])
+    import re
+    def propre(t):
+        # Pas d'emoji ni de symbole dans le texte lu et affiché (la police ne les dessine pas).
+        return re.sub(r"\s+", " ", re.sub(r"[^\w\s'’.,;:!?«»\-%€$°/()]", "", str(t))).strip()
+    accroche = propre(script.get("accroche") or script["titre"])
+    phrases = [accroche] + [propre(p) for p in script["phrases"] if propre(p)]
     texte = " ".join(phrases)
     tmp = tempfile.mkdtemp()
     mp3 = os.path.join(tmp, "voix.mp3")
@@ -536,7 +540,8 @@ def rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total,
                 lw = fnt.getlength(m)
                 if apparu:
                     k = 1.0 if idx == 0 else rebond((t - t_mot + 0.04) / 0.22)
-                    courant = t_mot <= t <= fin_mot + 0.1
+                    suivant = mots[gidx + 1][1] if gidx + 1 < len(mots) else fin
+                    courant = t_mot <= t < max(suivant, fin_mot)
                     if courant and idx > 0:
                         d.rounded_rectangle([x - 12, y - 4, x + lw + 12, y + fnt.size + 14], radius=18, fill=OR)
                         couleur = (20, 12, 30)
