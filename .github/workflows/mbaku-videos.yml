@@ -1,6 +1,6 @@
 name: Mbaku vidéos
 
-# Deux vidéos par semaine (mardi et vendredi vers 17 h, heure de Paris).
+# Deux vidéos d actualité par semaine (mardi et vendredi vers 17 h, heure de Paris).
 # Mbaku choisit un fait d'actualité vérifié, écrit le script, fabrique la vidéo,
 # te prévient à la voix sur ton téléphone, attend une heure (tu peux dire « annule la vidéo »),
 # puis la publie sur YouTube et TikTok. Aucun secret ici : GitHub prouve son identité au cerveau (OIDC).
