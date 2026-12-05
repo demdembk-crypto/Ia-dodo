@@ -1,4 +1,4 @@
-// MBAKU - cerveau en ligne (v1.1)
+// MBAKU - cerveau en ligne (v1.2)
 // Assistant personnel 100 % vocal, à part de Zaraki : concentration, conseils, recherches Internet.
 // Les messages (SMS, WhatsApp) sont gérés sur le téléphone : rien ne passe ici.
 // Routes : GET / (santé)  POST /appairer {cle}  POST /ask {message} (Authorization: Bearer <cle>)
@@ -119,6 +119,50 @@ async function discuter(messages: unknown[]): Promise<string> {
   throw new Error("aucune IA disponible");
 }
 
+/** Gemini (API native) avec la recherche Google intégrée. */
+async function geminiRecherche(messages: { role: string; content: string }[], delai = 60_000): Promise<string> {
+  const cle = env.GEMINI_API_KEY;
+  if (!cle) throw new Error("pas de clé Gemini");
+  const systeme = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+  const contents = messages.filter((m) => m.role !== "system").map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), delai);
+  try {
+    const modele = env.GEMINI_MODEL || "gemini-3.5-flash";
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modele}:generateContent?key=${cle}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: systeme }] }, contents, tools: [{ google_search: {} }] }),
+      signal: ctrl.signal,
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.error?.message || "HTTP " + r.status);
+    const texte = (j?.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("").trim();
+    if (!texte) throw new Error("réponse vide");
+    return texte;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Recherche sur Internet : Groq (outil de navigation), puis Gemini + Google, puis modèle « compound » si présent. */
+async function chercherWeb(messages: { role: string; content: string }[], temperature = 0.5): Promise<string> {
+  const essais: [string, () => Promise<string>][] = [
+    ["Groq navigation", () => appeler(GROQ_URL, env.GROQ_API_KEY, { model: env.MODELE || "openai/gpt-oss-120b", messages, temperature, tools: [{ type: "browser_search" }], reasoning_effort: "low" }, 60_000)],
+    ["Gemini + Google", () => geminiRecherche(messages)],
+    ["Groq navigation léger", () => appeler(GROQ_URL, env.GROQ_API_KEY, { model: "openai/gpt-oss-20b", messages, temperature, tools: [{ type: "browser_search" }] }, 60_000)],
+  ];
+  if (env.MODELE_RECHERCHE) essais.push(["Recherche " + env.MODELE_RECHERCHE, () => appeler(GROQ_URL, env.GROQ_API_KEY, { model: env.MODELE_RECHERCHE, messages, temperature }, 60_000)]);
+  for (const [nom, f] of essais) {
+    try {
+      return await f();
+    } catch (e: any) {
+      console.log(nom + " indisponible : " + (e?.message || e));
+    }
+  }
+  throw new Error("aucune recherche disponible");
+}
+
 async function rechercher(requete: string, question: string): Promise<string> {
   const consigne =
     "Tu es MBAKU. Cherche sur Internet puis réponds en français, en deux à quatre phrases courtes faites pour être lues à voix haute, " +
@@ -128,22 +172,10 @@ async function rechercher(requete: string, question: string): Promise<string> {
     { role: "system", content: consigne },
     { role: "user", content: "Question : " + question + "\nÀ chercher : " + requete },
   ];
-  for (const modele of [env.MODELE_RECHERCHE || "groq/compound", "groq/compound-mini"]) {
-    try {
-      return await appeler(GROQ_URL, env.GROQ_API_KEY, { model: modele, messages, temperature: 0.4 }, 45_000);
-    } catch (e: any) {
-      console.log("Recherche " + modele + " indisponible : " + (e?.message || e));
-    }
-  }
-  // Dernier recours : Gemini avec la recherche Google intégrée.
   try {
-    return await appeler(GEMINI_URL, env.GEMINI_API_KEY, {
-      model: env.GEMINI_MODEL || "gemini-3.5-flash",
-      messages,
-      tools: [{ google_search: {} }],
-    }, 45_000);
+    return await chercherWeb(messages, 0.4);
   } catch (e: any) {
-    console.log("Recherche Gemini indisponible : " + (e?.message || e));
+    console.log("Recherche impossible : " + (e?.message || e));
   }
   return "Je n'arrive pas à chercher sur Internet pour le moment. Réessaie dans un instant.";
 }
@@ -439,11 +471,7 @@ async function preparerScript() {
     '"description":"2 phrases + 4 hashtags","sources":["noms des sources"],"emoji":"un seul emoji"}. ' +
     "Le texte total lu à voix haute doit durer entre 15 et 20 secondes (45 à 60 mots).";
   const messages = [{ role: "system", content: consigne }, { role: "user", content: "Trouve le sujet du jour et écris le script." }];
-  let brut = "";
-  for (const modele of [env.MODELE_RECHERCHE || "groq/compound", "groq/compound-mini"]) {
-    try { brut = await appeler(GROQ_URL, env.GROQ_API_KEY, { model: modele, messages, temperature: 0.7 }, 60_000); break; } catch (e: any) { console.log("Script " + modele + " : " + (e?.message || e)); }
-  }
-  if (!brut) brut = await appeler(GEMINI_URL, env.GEMINI_API_KEY, { model: env.GEMINI_MODEL || "gemini-3.5-flash", messages, tools: [{ google_search: {} }] }, 60_000);
+  const brut = await chercherWeb(messages, 0.7);
   const m = brut.match(/\{[\s\S]*\}/);
   if (!m) throw new Error("script illisible");
   const s = JSON.parse(m[0]);
@@ -493,7 +521,7 @@ Bun.serve({
     try {
       if (req.method === "GET" && url.pathname === "/") {
         const app = await lire<{ empreinte?: string; depuis?: string }>("appareil", {});
-        return json({ nom: "MBAKU", version: "1.1", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
+        return json({ nom: "MBAKU", version: "1.2", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
       }
 
       // Premier lancement de l'appli : le téléphone crée sa propre clé secrète et s'enregistre.
@@ -641,4 +669,4 @@ Bun.serve({
   },
 });
 
-console.log("MBAKU en ligne (v1.1) — stockage " + (s3 ? "durable" : "mémoire seulement"));
+console.log("MBAKU en ligne (v1.2) — stockage " + (s3 ? "durable" : "mémoire seulement"));
