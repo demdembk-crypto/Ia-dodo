@@ -367,7 +367,7 @@ MOTS_EMOJI = [
     ("chaud", "🔥"), ("feu", "🔥"), ("volcan", "🌋"), ("arbre", "🌳"), ("forêt", "🌲"), ("fleur", "🌸"), ("terre", "🌍"),
     ("monde", "🌍"), ("ville", "🏙️"), ("chine", "🇨🇳"), ("japon", "🇯🇵"), ("france", "🇫🇷"), ("paris", "🗼"), ("usa", "🇺🇸"),
     ("américain", "🇺🇸"), ("chercheur", "🔬"), ("scientifique", "🔬"), ("science", "🔬"), ("découverte", "🔍"), ("médecin", "🩺"),
-    ("seconde", "⏱️"), ("vitesse", "⚡"), ("rapide", "⚡"), ("électrique", "🔋"), ("énergie", "⚡"), ("bébé", "👶"), ("fête", "🎉"),
+    ("seconde", "⏱️"), ("miroir", "🪞"), ("lumi", "💡"), ("laser", "🔦"), ("physicien", "⚛️"), ("eau", "💧"), ("santé", "💪"), ("vitesse", "⚡"), ("rapide", "⚡"), ("électrique", "🔋"), ("énergie", "⚡"), ("bébé", "👶"), ("fête", "🎉"),
     ("anniversaire", "🎂"), ("idée", "💡"), ("question", "🤔"), ("imaginez", "🤩"), ("incroyable", "🤯"), ("drôle", "😂"),
     ("rire", "😂"), ("amour", "❤️"), ("cœur", "❤️"), ("sommeil", "😴"), ("mange", "😋"),
 ]
@@ -465,8 +465,9 @@ def rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total,
     fins = debut_phrase[1:] + [total]
     defaut = script.get("emoji") or "✨"
     emojis = [script.get("emoji") or emoji_de(phrases[0], defaut)]
-    for p in phrases[1:]:
-        emojis.append(emoji_de(p, "✨", eviter=emojis[-1]))
+    proposes = [e for e in (script.get("emojis") or []) if isinstance(e, str) and e.strip()]
+    for j, p in enumerate(phrases[1:]):
+        emojis.append(proposes[j].strip() if j < len(proposes) else emoji_de(p, "✨", eviter=emojis[-1]))
     palettes = PALETTES[random.randrange(len(PALETTES)):] + PALETTES
     taches = [(halo(700, c, 0.35), rnd.uniform(0.2, 0.5), rnd.uniform(0.2, 0.45), rnd.uniform(0, 6.28))
               for c in [(255, 255, 255), OR, VIOLET]]
