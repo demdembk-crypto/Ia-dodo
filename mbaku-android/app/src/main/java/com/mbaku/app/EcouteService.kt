@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -83,6 +84,23 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /* ---------------- Pas de bip : conversation naturelle ---------------- */
+
+    private val audio by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    private var sourdine = false
+
+    /**
+     * La reconnaissance vocale de Google fait « bip » à chaque écoute. On coupe le son le temps
+     * qu'elle démarre et qu'elle écoute, puis on le remet avant que Mbaku parle.
+     */
+    private fun couperBip(oui: Boolean) {
+        if (oui == sourdine) return
+        sourdine = oui
+        for (flux in listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM)) {
+            try { audio.adjustStreamVolume(flux, if (oui) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE, 0) } catch (_: Exception) {}
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         actif = true
@@ -124,6 +142,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         principal.removeCallbacks(releveAnnonces)
+        couperBip(false)
         actif = false
         arreterGuet()
         reco?.destroy(); reco = null
@@ -221,6 +240,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     /* ---------------- 1. Guetter « Mbaku » ---------------- */
 
     private fun guetter() {
+        couperBip(false)
         val m = modele ?: return
         occupe = false
         enConversation = false
@@ -284,6 +304,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onResults(results: Bundle?) {
+                    couperBip(false)
                     Etat.niveau = 0f
                     val brut = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
                     val q = brut?.replace(Regex("^(m ?bak?ou|mbaku|baku)[ ,]*", RegexOption.IGNORE_CASE), "")?.trim()
@@ -295,6 +316,9 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                 }
                 override fun onError(error: Int) {
                     Etat.niveau = 0f
+                    // Silence : on garde la sourdine pour réécouter sans bip ; sinon on remet le son.
+                    val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    if (!silence || !enConversation || System.currentTimeMillis() - derniereParole > SILENCE_MAX) couperBip(false)
                     if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) continuer()
                     else principal.postDelayed({ guetter() }, 300)
                 }
@@ -304,6 +328,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        couperBip(true)
         reco?.startListening(i)
     }
 
@@ -355,6 +380,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun dire(t: String, id: String) {
+        couperBip(false)
         val propre = t.replace(Regex("[*#_`>]"), "").replace(Regex("\\s+"), " ").trim()
         Etat.reponse(propre)
         Etat.phase(Phase.PAROLE)
