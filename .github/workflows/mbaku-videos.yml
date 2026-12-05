@@ -1,0 +1,95 @@
+name: Mbaku vidéos
+
+# Deux vidéos par semaine (mardi et vendredi vers 17 h, heure de Paris).
+# Mbaku choisit un fait d'actualité vérifié, écrit le script, fabrique la vidéo,
+# te prévient à la voix sur ton téléphone, attend une heure (tu peux dire « annule la vidéo »),
+# puis la publie sur YouTube et TikTok. Aucun secret ici : GitHub prouve son identité au cerveau (OIDC).
+on:
+  schedule:
+    - cron: "7 16 * * 2,5"
+  workflow_dispatch:
+    inputs:
+      delai:
+        description: "Minutes d'attente avant publication"
+        default: "60"
+  push:
+    branches: [main]
+    paths: ["mbaku-videos/**", ".github/workflows/mbaku-videos.yml"]
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: mbaku-videos
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CERVEAU: https://mbaku-production.up.railway.app
+      # Un simple push = essai : on fabrique la vidéo sans la programmer ni la publier.
+      ESSAI: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Outils (voix, image, police)
+        run: |
+          pip install -q edge-tts==7.2.3 pillow==11.0.0
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p mbaku-videos/polices
+          for f in ExtraBold Bold Medium; do
+            curl -sfL -o mbaku-videos/polices/Montserrat-$f.ttf \
+              "https://github.com/JulietaUla/Montserrat/raw/master/fonts/ttf/Montserrat-$f.ttf" || true
+          done
+
+      - name: Script du jour (actualité vérifiée par le cerveau Mbaku)
+        run: |
+          JETON=$(curl -sf "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mbaku" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)
+          curl -sf -m 150 -X POST "$CERVEAU/video/fabrique/script" -H "Authorization: Bearer $JETON" -o script.json
+          cat script.json
+          jq -e '.titre and (.phrases | length > 1)' script.json > /dev/null
+
+      - name: Fabriquer la vidéo
+        run: python mbaku-videos/fabrique.py script.json Mbaku-video.mp4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mbaku-video
+          path: |
+            Mbaku-video.mp4
+            script.json
+
+      - name: Mettre la vidéo en ligne (lien pour la publication)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mbaku-video-${{ github.run_number }}
+          name: Mbaku vidéo ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: Mbaku-video.mp4
+
+      - name: Prévenir sur le téléphone et programmer la publication
+        if: env.ESSAI != 'true'
+        run: |
+          JETON=$(curl -sf "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mbaku" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)
+          URL="https://github.com/${{ github.repository }}/releases/download/mbaku-video-${{ github.run_number }}/Mbaku-video.mp4"
+          jq -n --arg url "$URL" --slurpfile s script.json --argjson d "${{ inputs.delai || 60 }}" \
+            '{url: $url, titre: $s[0].titre, description: $s[0].description, delaiMinutes: $d}' > prog.json
+          curl -sf -X POST "$CERVEAU/video/fabrique/programmer" -H "Authorization: Bearer $JETON" -H "Content-Type: application/json" -d @prog.json
+
+      - name: Attendre (tu peux dire « annule la vidéo » pendant ce temps)
+        if: env.ESSAI != 'true'
+        run: sleep $(( ${{ inputs.delai || 60 }} * 60 ))
+
+      - name: Publier sur YouTube et TikTok
+        if: env.ESSAI != 'true'
+        run: |
+          JETON=$(curl -sf "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mbaku" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)
+          curl -sf -m 300 -X POST "$CERVEAU/video/fabrique/publier" -H "Authorization: Bearer $JETON"
