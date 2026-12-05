@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Mbaku" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/nuit</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/nuit</item>
+        <item name="android:colorAccent">@color/or</item>
+    </style>
+    <color name="nuit">#07060D</color>
+    <color name="or">#F2C46D</color>
+    <color name="violet">#7C5CFF</color>
+</resources>
