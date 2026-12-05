@@ -62,6 +62,11 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         }
 
         /** Touche sur l'orbe : Mbaku t'écoute tout de suite, sans mot d'éveil. */
+        /** Écoute permanente du mot « Mbaku » (bouton sur l'écran d'accueil). */
+        fun ecouteContinue(c: Context) = c.getSharedPreferences("mbaku", Context.MODE_PRIVATE).getBoolean("ecouteContinue", true)
+
+        fun arreter(c: Context) { c.stopService(Intent(c, EcouteService::class.java)) }
+
         fun parler(c: Context) {
             val i = Intent(c, EcouteService::class.java).setAction(PARLER)
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
@@ -191,7 +196,8 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         tts?.shutdown()
         modele?.close()
         verrou?.release()
-        Etat.phase(Phase.ERREUR, "Mbaku est arrêté. Touche l'orbe pour le relancer.")
+        if (ecouteContinue(this)) Etat.phase(Phase.ERREUR, "Mbaku est arrêté. Touche l'orbe pour le relancer.")
+        else Etat.phase(Phase.REPOS, "Écoute permanente coupée")
         super.onDestroy()
     }
 
@@ -284,6 +290,14 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     private fun guetter() {
         couperBip(false)
         if (enPause) return
+        // Écoute permanente coupée : après la conversation, Mbaku libère le micro et s'arrête.
+        if (!ecouteContinue(this)) {
+            occupe = false; enConversation = false
+            arreterGuet()
+            Etat.phase(Phase.REPOS, "Écoute permanente coupée")
+            stopSelf()
+            return
+        }
         val m = modele ?: return
         occupe = false
         enConversation = false

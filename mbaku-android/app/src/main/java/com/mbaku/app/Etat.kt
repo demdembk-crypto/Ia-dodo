@@ -7,6 +7,7 @@ import android.os.Looper
 enum class Phase(val libelle: String) {
     PREPARATION("Je me prépare…"),
     VEILLE("Dis « Mbaku »"),
+    REPOS("Touche l'orbe pour me parler"),
     ECOUTE("Je t'écoute"),
     REFLEXION("Je réfléchis…"),
     RECHERCHE("Je cherche sur Internet…"),

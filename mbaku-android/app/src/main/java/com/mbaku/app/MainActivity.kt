@@ -50,6 +50,23 @@ class MainActivity : Activity() {
     private lateinit var reglages: LinearLayout
     private lateinit var comptes: TextView
     private lateinit var accueil: View
+    private lateinit var boutonEcoute: TextView
+
+    private fun majBoutonEcoute() {
+        val on = EcouteService.ecouteContinue(this)
+        boutonEcoute.text = if (on) "🎙  Écoute permanente : activée" else "🔇  Écoute permanente : coupée"
+        boutonEcoute.setTextColor(if (on) OR_CLAIR else GRIS)
+        boutonEcoute.background = if (on) verre(20f, 0x33F2C46D, 0x88F2C46D.toInt()) else verre(20f, 0x14FFFFFF, 0x33FFFFFF)
+    }
+
+    /** Coupe ou remet l'écoute du mot « Mbaku ». Coupée : le micro est libre, on touche l'orbe pour parler. */
+    private fun basculerEcoute() {
+        val on = !EcouteService.ecouteContinue(this)
+        getSharedPreferences("mbaku", MODE_PRIVATE).edit().putBoolean("ecouteContinue", on).apply()
+        if (on) { demarrerEcoute(); Etat.phase(Phase.PREPARATION) }
+        else { EcouteService.arreter(this); Etat.phase(Phase.REPOS, "Écoute permanente coupée") }
+        majBoutonEcoute()
+    }
     private lateinit var voile: View
     private lateinit var bandeau: TextView
     private lateinit var pages: List<Page>
@@ -103,6 +120,13 @@ class MainActivity : Activity() {
         col.addView(date)
         comptes = texte("", 12f, GRIS).apply { setPadding(0, px(8), 0, 0); letterSpacing = 0.05f }
         col.addView(comptes)
+        // Bouton : écoute permanente du mot « Mbaku » (on/off).
+        boutonEcoute = texte("", 12f, OR_CLAIR, gras = true).apply {
+            setPadding(px(16), px(9), px(16), px(9))
+            setOnClickListener { basculerEcoute() }
+        }
+        col.addView(boutonEcoute, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(10) })
+        majBoutonEcoute()
 
         // Espace pour l'orbe (dessinée derrière).
         col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1.15f))
@@ -234,6 +258,11 @@ class MainActivity : Activity() {
     private fun demarrerEcoute() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Etat.phase(Phase.ERREUR, "J'ai besoin du micro pour t'entendre")
+            return
+        }
+        if (!EcouteService.ecouteContinue(this)) {
+            if (!EcouteService.actif) Etat.phase(Phase.REPOS, "Écoute permanente coupée")
+            if (intent?.action == "android.intent.action.VOICE_COMMAND") principal.postDelayed({ parler() }, 300)
             return
         }
         if (!EcouteService.actif) {

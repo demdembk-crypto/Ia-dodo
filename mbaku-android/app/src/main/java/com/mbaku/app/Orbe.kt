@@ -80,6 +80,7 @@ class Orbe(context: Context) : View(context) {
         // Énergie et vitesse visées selon ce que fait Mbaku, atteintes en douceur.
         val (eVisee, vVisee) = when (phase) {
             Phase.VEILLE, Phase.PREPARATION -> 0.3f to 0.18f
+            Phase.REPOS -> 0.18f to 0.08f
             Phase.ECOUTE -> 0.75f to 0.4f
             Phase.REFLEXION -> 0.6f to 1.6f
             Phase.RECHERCHE -> 0.7f to 2.2f
