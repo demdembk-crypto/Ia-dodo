@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var puceMessages: TextView
     private lateinit var puceInternet: TextView
     private lateinit var reglages: LinearLayout
+    private lateinit var comptes: TextView
+    private var etatComptes: Map<String, Cerveau.Compte>? = null
 
     private val OR = Color.rgb(242, 196, 109)
     private val OR_CLAIR = Color.rgb(255, 236, 190)
@@ -78,6 +80,8 @@ class MainActivity : Activity() {
         col.addView(texte("M B A K U", 15f, OR, gras = true).apply { letterSpacing = 0.35f })
         date = texte(dateDuJour(), 12f, GRIS).apply { setPadding(0, px(4), 0, 0) }
         col.addView(date)
+        comptes = texte("", 12f, GRIS).apply { setPadding(0, px(8), 0, 0); letterSpacing = 0.05f }
+        col.addView(comptes)
 
         // Espace pour l'orbe (dessinée derrière).
         col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1.15f))
@@ -135,6 +139,10 @@ class MainActivity : Activity() {
         Etat.abonner(maj)
         principal.post(horloge)
         construireReglages()
+        Thread {
+            val c = Cerveau.comptes(this)
+            principal.post { etatComptes = c; afficherComptes(); construireReglages() }
+        }.start()
         val manquantes = permissionsDeBase().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (manquantes.isNotEmpty()) requestPermissions(manquantes.toTypedArray(), 1)
         else demarrerEcoute()
@@ -210,12 +218,33 @@ class MainActivity : Activity() {
         puceMessages.setTextColor(if (nonLus > 0) OR_CLAIR else Color.argb(210, 235, 228, 250))
     }
 
+    private fun afficherComptes() {
+        val c = etatComptes ?: run { comptes.text = ""; return }
+        fun pastille(nom: String, k: String) = if (c[k]?.connecte == true) "● $nom" else "○ $nom"
+        comptes.text = pastille("YouTube", "youtube") + "      " + pastille("TikTok", "tiktok")
+        comptes.setTextColor(if (c.values.any { it.connecte }) OR else GRIS)
+    }
+
+    private fun connecter(service: String) {
+        Thread {
+            val (url, erreur) = Cerveau.lien(this, service)
+            principal.post {
+                if (url != null) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                else Etat.reponse(erreur ?: "Je n'arrive pas à préparer la connexion.")
+            }
+        }.start()
+    }
+
     /** Petite carte des autorisations utiles (une fois réglées, elle disparaît). */
     private fun construireReglages() {
         reglages.removeAllViews()
         val nm = getSystemService(NotificationManager::class.java)
         val pm = getSystemService(PowerManager::class.java)
         val actions = mutableListOf<Pair<String, () -> Unit>>()
+        etatComptes?.let { c ->
+            if (c["youtube"]?.connecte == false) actions += "Connecter YouTube" to { connecter("youtube") }
+            if (c["tiktok"]?.connecte == false) actions += "Connecter TikTok" to { connecter("tiktok") }
+        }
         if (!MessagesEcoute.autorise(this)) actions += "Activer les messages WhatsApp" to {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }

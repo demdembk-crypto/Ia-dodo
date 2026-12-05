@@ -58,16 +58,57 @@ object Cerveau {
         }
     }
 
-    private fun post(chemin: String, corps: JSONObject, cle: String?): Pair<Int, JSONObject> {
+    /* ---------------- YouTube, TikTok et vidéos ---------------- */
+
+    class Compte(val configure: Boolean, val connecte: Boolean)
+
+    /** État des comptes YouTube et TikTok (null si le cerveau est injoignable). */
+    fun comptes(c: Context): Map<String, Compte>? = try {
+        appairer(c)
+        val (code, j) = requete("GET", "/comptes", null, cle(c))
+        if (code !in 200..299) null
+        else listOf("youtube", "tiktok").associateWith { s ->
+            val o = j.optJSONObject(s) ?: JSONObject()
+            Compte(o.optBoolean("configure"), o.optBoolean("connecte"))
+        }
+    } catch (e: Exception) { null }
+
+    /** Lien de connexion officiel (Google ou TikTok), ou le message d'erreur à dire. */
+    fun lien(c: Context, service: String): Pair<String?, String?> = try {
+        appairer(c)?.let { return null to it }
+        val (code, j) = post("/lien", JSONObject().put("service", service), cle(c))
+        if (code in 200..299) j.optString("url").ifEmpty { null } to null
+        else null to j.optString("error").ifEmpty { "Je n'arrive pas à préparer la connexion." }
+    } catch (e: Exception) { null to "Je n'arrive pas à joindre mon cerveau." }
+
+    /** Annonces vocales en attente (vidéo prête, vidéo publiée…). */
+    fun annonces(c: Context): List<String> = try {
+        if (!appaire(c)) emptyList() else {
+            val (code, j) = requete("GET", "/annonces", null, cle(c))
+            val a = j.optJSONArray("annonces")
+            if (code !in 200..299 || a == null) emptyList() else List(a.length()) { a.optString(it) }.filter { it.isNotBlank() }
+        }
+    } catch (e: Exception) { emptyList() }
+
+    fun annulerVideo(c: Context): String = try {
+        appairer(c)
+        post("/video/annuler", JSONObject(), cle(c)).second.optString("reponse").ifEmpty { "Je n'ai pas pu annuler." }
+    } catch (e: Exception) { "Je n'arrive pas à joindre mon cerveau pour annuler." }
+
+    private fun post(chemin: String, corps: JSONObject, cle: String?) = requete("POST", chemin, corps, cle)
+
+    private fun requete(methode: String, chemin: String, corps: JSONObject?, cle: String?): Pair<Int, JSONObject> {
         val c = URL(BuildConfig.CERVEAU + chemin).openConnection() as HttpURLConnection
         try {
-            c.requestMethod = "POST"
+            c.requestMethod = methode
             c.connectTimeout = 15_000
             c.readTimeout = 70_000
-            c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             if (cle != null) c.setRequestProperty("Authorization", "Bearer $cle")
-            c.outputStream.use { it.write(corps.toString().toByteArray()) }
+            if (corps != null) {
+                c.doOutput = true
+                c.outputStream.use { it.write(corps.toString().toByteArray()) }
+            }
             val code = c.responseCode
             val texte = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             return code to (try { JSONObject(texte) } catch (e: Exception) { JSONObject() })

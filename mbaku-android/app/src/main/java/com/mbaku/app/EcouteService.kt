@@ -87,6 +87,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         super.onCreate()
         actif = true
         tts = TextToSpeech(this, this)
+        principal.postDelayed(releveAnnonces, 20_000)
         verrou = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mbaku:ecoute").apply { setReferenceCounted(false); acquire() }
     }
@@ -109,7 +110,20 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         return START_STICKY
     }
 
+    /** Toutes les 10 minutes : y a-t-il une annonce du cerveau (vidéo prête, vidéo publiée) ? */
+    private val releveAnnonces = object : Runnable {
+        override fun run() {
+            if (!actif) return
+            Thread {
+                val a = Cerveau.annonces(this@EcouteService)
+                if (a.isNotEmpty()) principal.post { a.forEach { annoncer(it) } }
+            }.start()
+            principal.postDelayed(this, 10 * 60_000L)
+        }
+    }
+
     override fun onDestroy() {
+        principal.removeCallbacks(releveAnnonces)
         actif = false
         arreterGuet()
         reco?.destroy(); reco = null
@@ -312,6 +326,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
             // D'abord ce qui se règle sur le téléphone (rien ne part sur Internet).
             val local = try {
                 Concentration.traiter(this, q) { annonce -> principal.post { annoncer(annonce) } }
+                    ?: Reseaux.traiter(this, q)
                     ?: Messagerie.traiter(this, q)
                     ?: heure(q)
             } catch (e: Exception) { null }

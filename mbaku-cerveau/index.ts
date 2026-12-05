@@ -1,10 +1,11 @@
-// MBAKU - cerveau en ligne (v1.0)
+// MBAKU - cerveau en ligne (v1.1)
 // Assistant personnel 100 % vocal, à part de Zaraki : concentration, conseils, recherches Internet.
 // Les messages (SMS, WhatsApp) sont gérés sur le téléphone : rien ne passe ici.
 // Routes : GET / (santé)  POST /appairer {cle}  POST /ask {message} (Authorization: Bearer <cle>)
 // Variables : GROQ_API_KEY, GEMINI_API_KEY, S3_* (références vers le service zaraki),
 //   MBAKU_REAPPAIRER=1 pour autoriser un nouveau téléphone, MODELE, MODELE_RECHERCHE, GEMINI_MODEL
 import { S3Client } from "bun";
+import { createRemoteJWKSet, jwtVerify } from "jose@5";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
@@ -177,11 +178,12 @@ async function repondre(question: string): Promise<{ reponse: string; recherche:
     return { reponse: "C'est fait, j'ai tout effacé.", recherche: false };
   }
 
-  const messages = [{ role: "system", content: personnalite() }, ...historique.slice(-12), { role: "user", content: q }];
+  const reseaux = await contexteReseaux(q);
+  const messages = [{ role: "system", content: personnalite() + reseaux }, ...historique.slice(-12), { role: "user", content: q }];
   let brut = await discuter(messages);
   let recherche = false;
   const r = brut.match(/RECHERCHE\s*:\s*(.+)/i);
-  if (r) {
+  if (r && !reseaux) {
     recherche = true;
     brut = await rechercher(r[1].trim(), q);
   }
@@ -191,6 +193,285 @@ async function repondre(question: string): Promise<{ reponse: string; recherche:
   await ecrire("historique", historique);
   return { reponse, recherche };
 }
+
+/* ---------------- YouTube et TikTok ---------------- */
+// Connexion officielle (OAuth) : Mbaku ne connaît jamais tes mots de passe.
+// Variables : YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET.
+
+const BASE = env.BASE_URL || "https://mbaku-production.up.railway.app";
+type Service = "youtube" | "tiktok";
+type Jetons = { access?: string; refresh?: string; expire?: number; openId?: string; depuis?: string };
+const liens = new Map<string, { service: Service; expire: number }>();
+
+const configure = (s: Service) =>
+  s === "youtube" ? !!(env.YOUTUBE_CLIENT_ID && env.YOUTUBE_CLIENT_SECRET) : !!(env.TIKTOK_CLIENT_KEY && env.TIKTOK_CLIENT_SECRET);
+const nomService = (s: Service) => (s === "youtube" ? "YouTube" : "TikTok");
+
+function lienConnexion(s: Service): string {
+  const state = crypto.randomUUID();
+  liens.set(state, { service: s, expire: Date.now() + 15 * 60_000 });
+  const retour = BASE + "/oauth/" + s;
+  if (s === "youtube") {
+    const p = new URLSearchParams({
+      client_id: env.YOUTUBE_CLIENT_ID!,
+      redirect_uri: retour,
+      response_type: "code",
+      scope: "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly",
+      access_type: "offline",
+      prompt: "consent",
+      state,
+    });
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + p;
+  }
+  const p = new URLSearchParams({
+    client_key: env.TIKTOK_CLIENT_KEY!,
+    redirect_uri: retour,
+    response_type: "code",
+    scope: env.TIKTOK_SCOPES || "user.info.basic,user.info.stats,video.list,video.upload,video.publish",
+    state,
+  });
+  return "https://www.tiktok.com/v2/auth/authorize/?" + p;
+}
+
+async function formulaire(url: string, champs: Record<string, string>) {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(champs),
+  });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error_description || j.error?.message || j.error || "HTTP " + r.status);
+  return j;
+}
+
+async function echangerCode(s: Service, code: string) {
+  const retour = BASE + "/oauth/" + s;
+  if (s === "youtube") {
+    const j = await formulaire("https://oauth2.googleapis.com/token", {
+      code, client_id: env.YOUTUBE_CLIENT_ID!, client_secret: env.YOUTUBE_CLIENT_SECRET!, redirect_uri: retour, grant_type: "authorization_code",
+    });
+    if (!j.refresh_token) throw new Error("Google n'a pas donné d'accès durable, recommence la connexion.");
+    await ecrire("youtube", { access: j.access_token, refresh: j.refresh_token, expire: Date.now() + (j.expires_in - 60) * 1000, depuis: new Date().toISOString() });
+  } else {
+    const j = await formulaire("https://open.tiktokapis.com/v2/oauth/token/", {
+      code, client_key: env.TIKTOK_CLIENT_KEY!, client_secret: env.TIKTOK_CLIENT_SECRET!, redirect_uri: retour, grant_type: "authorization_code",
+    });
+    await ecrire("tiktok", { access: j.access_token, refresh: j.refresh_token, expire: Date.now() + (j.expires_in - 60) * 1000, openId: j.open_id, depuis: new Date().toISOString() });
+  }
+}
+
+/** Jeton d'accès valide (renouvelé tout seul). null si le compte n'est pas connecté. */
+async function acces(s: Service): Promise<string | null> {
+  const j = await lire<Jetons>(s, {});
+  if (!j.refresh) return null;
+  if (j.access && j.expire && Date.now() < j.expire) return j.access;
+  try {
+    if (s === "youtube") {
+      const r = await formulaire("https://oauth2.googleapis.com/token", {
+        refresh_token: j.refresh, client_id: env.YOUTUBE_CLIENT_ID!, client_secret: env.YOUTUBE_CLIENT_SECRET!, grant_type: "refresh_token",
+      });
+      await ecrire(s, { ...j, access: r.access_token, expire: Date.now() + (r.expires_in - 60) * 1000 });
+      return r.access_token;
+    }
+    const r = await formulaire("https://open.tiktokapis.com/v2/oauth/token/", {
+      refresh_token: j.refresh, client_key: env.TIKTOK_CLIENT_KEY!, client_secret: env.TIKTOK_CLIENT_SECRET!, grant_type: "refresh_token",
+    });
+    await ecrire(s, { ...j, access: r.access_token, refresh: r.refresh_token || j.refresh, expire: Date.now() + (r.expires_in - 60) * 1000 });
+    return r.access_token;
+  } catch (e: any) {
+    console.log("Renouvellement " + s + " impossible : " + (e?.message || e));
+    return null;
+  }
+}
+
+async function getJson(url: string, jeton: string, init: RequestInit = {}) {
+  const r = await fetch(url, { ...init, headers: { Authorization: "Bearer " + jeton, "Content-Type": "application/json", ...(init.headers || {}) } });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok || (j.error && j.error.code && j.error.code !== "ok")) throw new Error(j.error?.message || "HTTP " + r.status);
+  return j;
+}
+
+async function statsYoutube(): Promise<string> {
+  const t = await acces("youtube");
+  if (!t) return "";
+  const c = await getJson("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&mine=true", t);
+  const ch = c.items?.[0];
+  if (!ch) return "YouTube : connecté, mais aucune chaîne trouvée sur ce compte.";
+  const st = ch.statistics || {};
+  let txt = `YouTube, chaîne « ${ch.snippet?.title} » : ${st.subscriberCount ?? "?"} abonnés, ${st.viewCount ?? 0} vues au total, ${st.videoCount ?? 0} vidéos.`;
+  const uploads = ch.contentDetails?.relatedPlaylists?.uploads;
+  if (uploads && Number(st.videoCount) > 0) {
+    const pl = await getJson(`https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=3&playlistId=${uploads}`, t);
+    const ids = (pl.items || []).map((i: any) => i.contentDetails?.videoId).filter(Boolean).join(",");
+    if (ids) {
+      const v = await getJson(`https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,status&id=${ids}`, t);
+      txt += " Dernières vidéos : " + (v.items || []).map((x: any) =>
+        `« ${x.snippet?.title} » (${x.statistics?.viewCount ?? 0} vues, ${x.statistics?.likeCount ?? 0} j'aime, ${x.status?.privacyStatus === "public" ? "publique" : "privée"})`).join(" ; ") + ".";
+    }
+  }
+  return txt;
+}
+
+async function statsTiktok(): Promise<string> {
+  const t = await acces("tiktok");
+  if (!t) return "";
+  const u = await getJson("https://open.tiktokapis.com/v2/user/info/?fields=display_name,follower_count,following_count,likes_count,video_count", t);
+  const d = u.data?.user || {};
+  let txt = `TikTok, compte « ${d.display_name ?? "?"} » : ${d.follower_count ?? "?"} abonnés, ${d.likes_count ?? "?"} j'aime au total, ${d.video_count ?? "?"} vidéos.`;
+  try {
+    const v = await getJson("https://open.tiktokapis.com/v2/video/list/?fields=title,view_count,like_count,comment_count", t, { method: "POST", body: JSON.stringify({ max_count: 3 }) });
+    const vids = v.data?.videos || [];
+    if (vids.length) txt += " Dernières vidéos : " + vids.map((x: any) => `« ${(x.title || "sans titre").slice(0, 60)} » (${x.view_count ?? 0} vues, ${x.like_count ?? 0} j'aime)`).join(" ; ") + ".";
+  } catch (e: any) {
+    console.log("Liste TikTok : " + (e?.message || e));
+  }
+  return txt;
+}
+
+async function etatComptes() {
+  const r: Record<string, { configure: boolean; connecte: boolean }> = {};
+  for (const s of ["youtube", "tiktok"] as Service[]) r[s] = { configure: configure(s), connecte: !!(await lire<Jetons>(s, {})).refresh };
+  return r;
+}
+
+/** Infos réelles des comptes, ajoutées à la consigne quand la question parle de YouTube ou TikTok. */
+async function contexteReseaux(q: string): Promise<string> {
+  const yt = /you ?tube|cha[iî]ne|shorts?/i.test(q);
+  const tk = /tik ?tok/i.test(q);
+  const tous = /abonn|mes vid[eé]os|mes comptes|mes r[eé]seaux|statisti|mes vues/i.test(q);
+  if (!yt && !tk && !tous) return "";
+  const morceaux: string[] = [];
+  for (const [s, voulu] of [["youtube", yt || tous], ["tiktok", tk || tous]] as [Service, boolean][]) {
+    if (!voulu) continue;
+    try {
+      const st = s === "youtube" ? await statsYoutube() : await statsTiktok();
+      morceaux.push(st || `${nomService(s)} n'est pas encore connecté : il doit dire « Mbaku, connecte ${nomService(s)} ».`);
+    } catch (e: any) {
+      morceaux.push(`${nomService(s)} : impossible de lire le compte pour le moment (${e?.message || e}).`);
+    }
+  }
+  return morceaux.length ? " Données réelles de ses comptes, à utiliser pour répondre (ne cherche pas sur Internet pour ça) : " + morceaux.join(" ") : "";
+}
+
+/* ---------- Publication (utilisée par l'étape « vidéos automatiques ») ---------- */
+
+async function publierYoutube(video: Uint8Array, titre: string, description: string): Promise<string> {
+  const t = await acces("youtube");
+  if (!t) throw new Error("YouTube n'est pas connecté");
+  const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + t,
+      "Content-Type": "application/json; charset=UTF-8",
+      "X-Upload-Content-Type": "video/mp4",
+      "X-Upload-Content-Length": String(video.byteLength),
+    },
+    body: JSON.stringify({
+      snippet: { title: (titre + " #Shorts").slice(0, 100), description: description + "\n\n#Shorts", categoryId: "25", defaultLanguage: "fr" },
+      status: { privacyStatus: env.YOUTUBE_CONFIDENTIALITE || "public", selfDeclaredMadeForKids: false },
+    }),
+  });
+  const lieu = init.headers.get("location");
+  if (!init.ok || !lieu) throw new Error("YouTube refuse l'envoi : " + (await init.text()).slice(0, 200));
+  const r = await fetch(lieu, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: video });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) throw new Error("Envoi YouTube échoué : " + (j.error?.message || r.status));
+  return "https://youtube.com/shorts/" + j.id;
+}
+
+async function publierTiktok(video: Uint8Array, titre: string): Promise<string> {
+  const t = await acces("tiktok");
+  if (!t) throw new Error("TikTok n'est pas connecté");
+  // Tant que l'appli TikTok n'est pas validée par TikTok, seules les publications privées sont permises.
+  const ci = await getJson("https://open.tiktokapis.com/v2/post/publish/creator_info/query/", t, { method: "POST", body: "{}" });
+  const options: string[] = ci.data?.privacy_level_options || ["SELF_ONLY"];
+  const niveau = options.includes("PUBLIC_TO_EVERYONE") ? "PUBLIC_TO_EVERYONE" : options[0];
+  const n = video.byteLength;
+  const init = await getJson("https://open.tiktokapis.com/v2/post/publish/video/init/", t, {
+    method: "POST",
+    body: JSON.stringify({
+      post_info: { title: titre.slice(0, 2000), privacy_level: niveau, disable_duet: false, disable_comment: false, disable_stitch: false, is_aigc: true },
+      source_info: { source: "FILE_UPLOAD", video_size: n, chunk_size: n, total_chunk_count: 1 },
+    }),
+  });
+  const up = await fetch(init.data.upload_url, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Range": `bytes 0-${n - 1}/${n}` }, body: video });
+  if (!up.ok) throw new Error("Envoi TikTok échoué : HTTP " + up.status);
+  return niveau === "PUBLIC_TO_EVERYONE" ? "publiée" : "publiée en privé (appli TikTok pas encore validée)";
+}
+
+/* ---------------- Vidéos automatiques (fabriquées par GitHub Actions) ---------------- */
+// La fabrique (workflow « Mbaku vidéos ») s'identifie avec le jeton OIDC de GitHub : aucun secret à gérer.
+
+const JWKS = createRemoteJWKSet(new URL("https://token.actions.githubusercontent.com/.well-known/jwks"));
+async function fabriqueAutorisee(req: Request) {
+  const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!t) return false;
+  try {
+    const { payload } = await jwtVerify(t, JWKS, { issuer: "https://token.actions.githubusercontent.com", audience: "mbaku" });
+    const depot = String(payload.repository || "").toLowerCase();
+    return depot === (env.DEPOT_VIDEOS || "demdembk-crypto/ia-dodo") && String(payload.workflow_ref || "").includes("mbaku-videos.yml");
+  } catch (e: any) {
+    console.log("Jeton de la fabrique refusé : " + (e?.message || e));
+    return false;
+  }
+}
+
+type Programme = { id: string; titre: string; description: string; url: string; quand: number; statut: "en_attente" | "annulee" | "publiee"; resultats?: Record<string, string> };
+type Annonce = { id: string; texte: string; quand: number; lue?: boolean };
+
+async function annoncer(texte: string) {
+  const a = await lire<Annonce[]>("annonces", []);
+  a.push({ id: crypto.randomUUID(), texte, quand: Date.now() });
+  await ecrire("annonces", a.slice(-20));
+}
+
+/** Choisit un sujet d'actualité vérifié et écrit le script d'une vidéo de 15 à 20 secondes. */
+async function preparerScript() {
+  const deja = await lire<string[]>("sujets", []);
+  const consigne =
+    "Tu es MBAKU, créateur de vidéos courtes (TikTok et YouTube Shorts) en français. Nous sommes le " + maintenant() + ". " +
+    "Cherche sur Internet UN fait réel et vérifié de l'actualité des derniers jours (insolite, science, technologie, sport, société, record) " +
+    "qui ferait une vidéo instructive ou marrante. Évite la politique clivante, les drames, la violence, les sujets médicaux et les rumeurs. " +
+    "Vérifie le fait dans au moins deux sources fiables. Sujets déjà traités, à ne pas reprendre : " + (deja.slice(-25).join(" ; ") || "aucun") + ". " +
+    "Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour : " +
+    '{"sujet":"3 à 6 mots","titre":"titre accrocheur de 60 caractères maximum","accroche":"première phrase choc de 8 mots maximum",' +
+    '"phrases":["4 phrases de 6 à 14 mots chacune, qui racontent le fait simplement, la dernière pose une question ou fait sourire"],' +
+    '"description":"2 phrases + 4 hashtags","sources":["noms des sources"],"emoji":"un seul emoji"}. ' +
+    "Le texte total lu à voix haute doit durer entre 15 et 20 secondes (45 à 60 mots).";
+  const messages = [{ role: "system", content: consigne }, { role: "user", content: "Trouve le sujet du jour et écris le script." }];
+  let brut = "";
+  for (const modele of [env.MODELE_RECHERCHE || "groq/compound", "groq/compound-mini"]) {
+    try { brut = await appeler(GROQ_URL, env.GROQ_API_KEY, { model: modele, messages, temperature: 0.7 }, 60_000); break; } catch (e: any) { console.log("Script " + modele + " : " + (e?.message || e)); }
+  }
+  if (!brut) brut = await appeler(GEMINI_URL, env.GEMINI_API_KEY, { model: env.GEMINI_MODEL || "gemini-3.5-flash", messages, tools: [{ google_search: {} }] }, 60_000);
+  const m = brut.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error("script illisible");
+  const s = JSON.parse(m[0]);
+  if (!Array.isArray(s.phrases) || s.phrases.length < 2 || !s.titre) throw new Error("script incomplet");
+  deja.push(String(s.sujet || s.titre));
+  await ecrire("sujets", deja.slice(-60));
+  return s;
+}
+
+/* ---------------- Pages publiques (exigées par Google et TikTok) ---------------- */
+
+const page = (titre: string, corps: string) =>
+  new Response(
+    `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${titre}</title>` +
+      `<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 35%,#2a1a55,#07060d 70%);color:#ece6ff;font-family:system-ui,sans-serif;padding:24px;box-sizing:border-box}` +
+      `main{max-width:560px;text-align:center}h1{color:#f2c46d;letter-spacing:.3em;font-weight:600;font-size:18px}p{line-height:1.6;color:#cfc6ea}</style></head>` +
+      `<body><main><h1>M B A K U</h1>${corps}</main></body></html>`,
+    { headers: { "Content-Type": "text/html; charset=utf-8" } },
+  );
+
+const CONFIDENTIALITE =
+  "<h2>Politique de confidentialité</h2><p>Mbaku est un assistant personnel privé, utilisé par une seule personne : son créateur. " +
+  "Quand il connecte ses comptes YouTube et TikTok, Mbaku lit uniquement les statistiques de ses propres comptes et publie les vidéos qu'il a créées pour lui. " +
+  "Les jetons d'accès sont stockés de façon privée et ne sont jamais partagés ni revendus. Aucune donnée d'autres personnes n'est collectée. " +
+  "L'accès peut être retiré à tout moment depuis les réglages de sécurité de Google ou de TikTok.</p>";
+const CONDITIONS =
+  "<h2>Conditions d'utilisation</h2><p>Mbaku est un outil personnel et non commercial, réservé à son créateur. " +
+  "Il publie des vidéos courtes sur les comptes de son propriétaire, avec son accord, dans le respect des règles de YouTube et de TikTok.</p>";
 
 /* ---------------- Serveur ---------------- */
 
@@ -212,7 +493,7 @@ Bun.serve({
     try {
       if (req.method === "GET" && url.pathname === "/") {
         const app = await lire<{ empreinte?: string; depuis?: string }>("appareil", {});
-        return json({ nom: "MBAKU", version: "1.0", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
+        return json({ nom: "MBAKU", version: "1.1", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
       }
 
       // Premier lancement de l'appli : le téléphone crée sa propre clé secrète et s'enregistre.
@@ -227,6 +508,122 @@ Bun.serve({
         await ecrire("appareil", { empreinte: e, depuis: new Date().toISOString() });
         console.log("Nouveau téléphone lié à Mbaku");
         return json({ ok: true });
+      }
+
+      if (req.method === "GET" && url.pathname === "/confidentialite") return page("Mbaku · Confidentialité", CONFIDENTIALITE);
+      if (req.method === "GET" && url.pathname === "/conditions") return page("Mbaku · Conditions", CONDITIONS);
+      // Fichier de vérification du site demandé par TikTok (nom et contenu donnés par TikTok).
+      if (req.method === "GET" && env.TIKTOK_VERIF_NOM && url.pathname === "/" + env.TIKTOK_VERIF_NOM) {
+        return new Response(env.TIKTOK_VERIF_CONTENU || "", { headers: { "Content-Type": "text/plain" } });
+      }
+
+      // État des comptes (pour l'écran de l'appli).
+      if (req.method === "GET" && url.pathname === "/comptes") {
+        if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
+        return json(await etatComptes());
+      }
+
+      // « Mbaku, connecte YouTube » : l'appli demande un lien de connexion et l'ouvre.
+      if (req.method === "POST" && url.pathname === "/lien") {
+        if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
+        const { service } = (await req.json().catch(() => ({}))) as { service?: Service };
+        if (service !== "youtube" && service !== "tiktok") return json({ error: "Service inconnu." }, 400);
+        if (!configure(service)) {
+          return json({ error: `La clé d'appli ${nomService(service)} n'est pas encore installée dans mon cerveau. Il faut d'abord la créer sur le site de ${service === "youtube" ? "Google" : "TikTok"}.` }, 409);
+        }
+        return json({ url: lienConnexion(service) });
+      }
+
+      // Retour après « Autoriser » chez Google ou TikTok.
+      if (req.method === "GET" && (url.pathname === "/oauth/youtube" || url.pathname === "/oauth/tiktok")) {
+        const s = url.pathname.endsWith("youtube") ? "youtube" : "tiktok";
+        const state = url.searchParams.get("state") || "";
+        const code = url.searchParams.get("code");
+        const lien = liens.get(state);
+        liens.delete(state);
+        if (!code || !lien || lien.service !== s || lien.expire < Date.now()) {
+          return page("Mbaku", `<p>Ce lien de connexion a expiré ou a été refusé.<br>Redis « Mbaku, connecte ${nomService(s)} ».</p>`);
+        }
+        try {
+          await echangerCode(s, code);
+          console.log(nomService(s) + " connecté à Mbaku");
+          return page("Mbaku", `<p style="font-size:20px;color:#fff">${nomService(s)} est connecté ✓</p><p>Tu peux fermer cette page et revenir à Mbaku.</p>`);
+        } catch (e: any) {
+          console.log("Connexion " + s + " échouée : " + (e?.message || e));
+          return page("Mbaku", `<p>La connexion à ${nomService(s)} a échoué : ${String(e?.message || e).replace(/</g, "")}</p>`);
+        }
+      }
+
+      // Publication d'une vidéo (MP4 accessible par lien) sur YouTube et/ou TikTok.
+      if (req.method === "POST" && url.pathname === "/publier") {
+        if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
+        const b = (await req.json().catch(() => ({}))) as { url?: string; titre?: string; description?: string; plateformes?: Service[] };
+        if (!b.url || !b.titre) return json({ error: "Il manque la vidéo ou le titre." }, 400);
+        const v = await fetch(b.url);
+        if (!v.ok) return json({ error: "Vidéo introuvable." }, 400);
+        const video = new Uint8Array(await v.arrayBuffer());
+        const resultats: Record<string, string> = {};
+        for (const s of b.plateformes || ["youtube", "tiktok"]) {
+          try {
+            resultats[s] = s === "youtube" ? await publierYoutube(video, b.titre, b.description || b.titre) : await publierTiktok(video, b.titre);
+          } catch (e: any) {
+            resultats[s] = "échec : " + (e?.message || e);
+          }
+        }
+        return json({ resultats });
+      }
+
+      /* ----- Fabrique de vidéos (GitHub Actions) ----- */
+      if (req.method === "POST" && url.pathname.startsWith("/video/fabrique/")) {
+        if (!(await fabriqueAutorisee(req))) return json({ error: "Fabrique non reconnue." }, 401);
+        const etape = url.pathname.split("/").pop();
+        if (etape === "script") return json(await preparerScript());
+        if (etape === "programmer") {
+          const b = (await req.json()) as { url: string; titre: string; description: string; delaiMinutes?: number };
+          const p: Programme = { id: crypto.randomUUID(), titre: b.titre, description: b.description, url: b.url, quand: Date.now() + (b.delaiMinutes ?? 60) * 60_000, statut: "en_attente" };
+          await ecrire("programme", p);
+          const comptes = await etatComptes();
+          const ou = (["youtube", "tiktok"] as Service[]).filter((s) => comptes[s].connecte).map(nomService).join(" et ") || "aucun compte connecté pour l'instant";
+          await annoncer(`J'ai préparé une nouvelle vidéo : « ${b.titre} ». Je la publie dans ${b.delaiMinutes ?? 60} minutes sur ${ou}. Dis « annule la vidéo » si tu veux l'arrêter.`);
+          return json({ ok: true, id: p.id });
+        }
+        if (etape === "publier") {
+          const p = await lire<Programme | null>("programme", null);
+          if (!p || p.statut !== "en_attente") return json({ statut: p?.statut || "rien" });
+          const v = await fetch(p.url);
+          if (!v.ok) return json({ error: "vidéo introuvable" }, 400);
+          const video = new Uint8Array(await v.arrayBuffer());
+          const comptes = await etatComptes();
+          const resultats: Record<string, string> = {};
+          for (const s of ["youtube", "tiktok"] as Service[]) {
+            if (!comptes[s].connecte) { resultats[s] = "non connecté"; continue; }
+            try { resultats[s] = s === "youtube" ? await publierYoutube(video, p.titre, p.description) : await publierTiktok(video, p.titre + "\n" + p.description); }
+            catch (e: any) { resultats[s] = "échec : " + (e?.message || e); }
+          }
+          p.statut = "publiee"; p.resultats = resultats;
+          await ecrire("programme", p);
+          const ok = Object.entries(resultats).filter(([, r]) => !/échec|non connecté/.test(r)).map(([s]) => nomService(s as Service));
+          await annoncer(ok.length ? `Ta vidéo « ${p.titre} » est en ligne sur ${ok.join(" et ")}.` : `Je n'ai pas pu publier la vidéo « ${p.titre} ». Vérifie que YouTube et TikTok sont bien connectés.`);
+          return json({ statut: "publiee", resultats });
+        }
+        return json({ error: "Étape inconnue." }, 404);
+      }
+
+      /* ----- Côté téléphone : annonces vocales et annulation ----- */
+      if (req.method === "GET" && url.pathname === "/annonces") {
+        if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
+        const a = await lire<Annonce[]>("annonces", []);
+        const nouvelles = a.filter((x) => !x.lue && Date.now() - x.quand < 6 * 3600_000);
+        if (nouvelles.length) { a.forEach((x) => (x.lue = true)); await ecrire("annonces", a); }
+        return json({ annonces: nouvelles.map((x) => x.texte) });
+      }
+      if (req.method === "POST" && url.pathname === "/video/annuler") {
+        if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
+        const p = await lire<Programme | null>("programme", null);
+        if (!p || p.statut !== "en_attente") return json({ reponse: "Il n'y a aucune vidéo en attente de publication." });
+        p.statut = "annulee";
+        await ecrire("programme", p);
+        return json({ reponse: `C'est annulé : la vidéo « ${p.titre} » ne sera pas publiée.` });
       }
 
       if (req.method === "POST" && url.pathname === "/ask") {
@@ -244,4 +641,4 @@ Bun.serve({
   },
 });
 
-console.log("MBAKU en ligne (v1.0) — stockage " + (s3 ? "durable" : "mémoire seulement"));
+console.log("MBAKU en ligne (v1.1) — stockage " + (s3 ? "durable" : "mémoire seulement"));
