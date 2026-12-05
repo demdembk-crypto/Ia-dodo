@@ -39,10 +39,10 @@ def police(taille, gras=True):
 
 # ---------------- Voix off (Microsoft Edge, gratuite) avec le minutage de chaque mot ----------------
 
-async def _voix(texte, mp3):
+async def _voix(texte, mp3, vitesse=6):
     import edge_tts
     mots = []
-    com = edge_tts.Communicate(texte, VOIX, rate="+6%", boundary="WordBoundary")
+    com = edge_tts.Communicate(texte, VOIX, rate=f"+{vitesse}%", boundary="WordBoundary")
     with open(mp3, "wb") as f:
         async for c in com.stream():
             if c["type"] == "audio":
@@ -152,6 +152,11 @@ def fabriquer(script, sortie, sans_voix=False):
     else:
         mots = asyncio.run(_voix(texte, mp3))
         duree = duree_audio(mp3)
+        if duree > 19.5:
+            # Trop long pour le format : on accélère un peu la voix (sans dépasser +35 %).
+            vitesse = min(35, int(6 + (duree / 19.0 - 1) * 100) + 2)
+            mots = asyncio.run(_voix(texte, mp3, vitesse))
+            duree = duree_audio(mp3)
         if not mots:
             mots = minutage_regulier(texte, duree - 0.3)
     total = duree + 0.9  # petite respiration à la fin
@@ -246,7 +251,7 @@ def fabriquer(script, sortie, sans_voix=False):
             y += hauteur_ligne
 
         # Barre de progression dorée + invitation.
-        d.rounded_rectangle([90, H - 210, L - 90, H - 200], radius=5, fill=(255, 255, 255, 40))
+        d.rounded_rectangle([90, H - 210, L - 90, H - 200], radius=5, fill=(58, 50, 86))
         d.rounded_rectangle([90, H - 210, 90 + int((L - 180) * min(1, t / total)), H - 200], radius=5, fill=OR)
         ecrire_centre(d, H - 170, "Abonne-toi pour l'actu en 20 secondes", f_bas, (220, 212, 245), ombre=False)
 
