@@ -22,7 +22,7 @@ import java.util.Locale
 
 /** Base commune : une page qui défile, avec un titre et un rappel de ce qu'on peut dire. */
 abstract class Page(val a: Activity, val ui: Ui) {
-    val contenu: LinearLayout = ui.colonne().apply { setPadding(ui.px(20), ui.px(64), ui.px(20), ui.px(110)) }
+    val contenu: LinearLayout = ui.colonne().apply { setPadding(ui.px(20), ui.px(64), ui.px(20), ui.px(190)) }
     val vue: View = ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(contenu) }
     abstract fun rafraichir()
 
@@ -73,7 +73,7 @@ class PageQuinte(a: Activity, ui: Ui) : Page(a, ui) {
             course.optInt("distance").takeIf { it > 0 }?.let { "$it m" } ?: "", course.optString("discipline").lowercase().replaceFirstChar { it.uppercase() })
             .filter { it.isNotBlank() }.joinToString("  ·  ")
         c.addView(ui.texte(details, 13f, Ui.GRIS).apply { setPadding(0, ui.px(4), 0, ui.px(10)) })
-        val puces = ui.ligne()
+        val puces = ui.rangee()
         puces.addView(ui.puce("${course.optInt("partants")} partants"))
         val ouv = course.optString("ouverture")
         if (ouv.isNotBlank()) puces.addView(ui.puce("Course $ouv", if (ouv == "ouverte") Ui.ROUGE else Ui.OR_CLAIR))
@@ -160,7 +160,41 @@ class PageSentinelle(a: Activity, ui: Ui, private val demanderPermissions: (Arra
     private val bouton: TextView
     private val protections = ui.colonne()
     private val journal = ui.colonne()
+    private lateinit var boutonControle: TextView
+    private var controleEnCours = false
     companion object { const val REQ_ROLE = 41 }
+
+    /** Bouton « Contrôler » : lance tout de suite un contrôle complet et dit le résultat à voix haute. */
+    private fun controler() {
+        if (controleEnCours) return
+        if (!Sentinelle.active(a)) {
+            Annonce.dire(a, "La sentinelle est coupée. Touche d'abord Activer la sentinelle, puis je pourrai contrôler ton téléphone.")
+            boutonControle.text = "Active d'abord la sentinelle"
+            boutonControle.postDelayed({ boutonControle.text = "Contrôler" }, 3000)
+            return
+        }
+        controleEnCours = true
+        boutonControle.text = "Contrôle en cours…"
+        boutonControle.alpha = 0.6f
+        val avant = Sentinelle.journal(a).size
+        Thread {
+            val ok = try { SentinelleJob.controler(a.applicationContext); true } catch (_: Exception) { false }
+            val nouvelles = (Sentinelle.journal(a).size - avant).coerceAtLeast(0)
+            a.runOnUiThread {
+                controleEnCours = false
+                boutonControle.alpha = 1f
+                val (court, phrase) = when {
+                    !ok -> "Contrôle impossible" to "Je n'ai pas pu finir le contrôle. Réessaie dans un instant."
+                    nouvelles == 0 -> "✓ Tout va bien" to "Contrôle terminé. Rien à signaler, ton téléphone est protégé."
+                    else -> "! $nouvelles alerte${if (nouvelles > 1) "s" else ""}" to "Contrôle terminé. J'ai trouvé $nouvelles problème${if (nouvelles > 1) "s" else ""}, regarde le journal des alertes."
+                }
+                boutonControle.text = court
+                boutonControle.postDelayed({ if (!controleEnCours) boutonControle.text = "Contrôler" }, 4000)
+                Annonce.dire(a, phrase)
+                rafraichir()
+            }
+        }.start()
+    }
 
     init {
         enTete("SENTINELLE", "Ton téléphone sous protection")
@@ -173,10 +207,8 @@ class PageSentinelle(a: Activity, ui: Ui, private val demanderPermissions: (Arra
         contenu.addView(ui.titre("PROTECTIONS"))
         contenu.addView(protections)
         val l = ui.ligne()
-        l.addView(ui.bouton("Contrôler", principal = false) {
-            if (!Sentinelle.active(a)) return@bouton
-            Thread { try { SentinelleJob.controler(a.applicationContext) } catch (_: Exception) {}; a.runOnUiThread { rafraichir() } }.start()
-        }.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = ui.px(6) } })
+        boutonControle = ui.bouton("Contrôler", principal = false) { controler() }
+        l.addView(boutonControle.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = ui.px(6) } })
         l.addView(ui.bouton("Tester le bip", principal = false) { Sentinelle.bip(true) }
             .apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = ui.px(6) } })
         contenu.addView(l)
@@ -206,7 +238,7 @@ class PageSentinelle(a: Activity, ui: Ui, private val demanderPermissions: (Arra
             val c = ui.carte()
             val l = ui.ligne()
             l.addView(ui.pastille(if (ok) "✓" else "!", if (ok) 0x334ADE80 else 0x33FF7878, if (ok) Ui.VERT else Ui.ROUGE, 34))
-            val t = ui.colonne().apply { setPadding(ui.px(12), 0, 0, 0) }
+            val t = ui.colonne().apply { setPadding(ui.px(12), 0, 0, 0); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
             t.addView(ui.texte(titre, 15f, Ui.BLANC, gras = true))
             t.addView(ui.texte(detail, 12f, if (ok) Ui.GRIS else Ui.OR_CLAIR))
             l.addView(t)
@@ -236,7 +268,7 @@ class PageSentinelle(a: Activity, ui: Ui, private val demanderPermissions: (Arra
         val f = SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE)
         for (e in j) {
             val c = ui.carte()
-            c.addView(ui.texte(f.format(Date(e.optLong("t"))) + "  ·  " + e.optString("titre"), 13f, Ui.OR_CLAIR, gras = true))
+            c.addView(ui.texte(f.format(Date(e.optLong("t"))) + "  ·  " + e.optString("titre"), 13f, Ui.OR_CLAIR, gras = true).apply { setPadding(0, 0, 0, ui.px(6)) })
             c.addView(ui.texte(e.optString("texte"), 13f, Ui.BLANC))
             journal.addView(c)
         }
@@ -253,7 +285,7 @@ class PageSentinelle(a: Activity, ui: Ui, private val demanderPermissions: (Arra
         }
         if (!MessagesEcoute.autorise(a) && !prefs.getBoolean("listenerDemande", false)) {
             prefs.edit().putBoolean("listenerDemande", true).apply()
-            Etat.reponse("Active « Mbaku » dans la liste pour repérer les messages d'arnaque, puis reviens et touche encore Activer.")
+            Annonce.dire(a, "Active « Mbaku » dans la liste pour repérer les messages d'arnaque, puis reviens et touche encore Activer.")
             try { a.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
             return
         }
@@ -337,7 +369,7 @@ class PageReseaux(a: Activity, ui: Ui) : Page(a, ui) {
             c.addView(ui.texte(statut, 13f, Ui.OR_CLAIR))
             d.optJSONObject("resultats")?.let { r -> r.keys().forEach { k -> c.addView(ui.texte("${if (k == "youtube") "YouTube" else "TikTok"} : ${r.optString(k)}", 12f, Ui.GRIS)) } }
             if (d.optString("statut") == "en_attente") c.addView(ui.bouton("Annuler cette vidéo", principal = false) {
-                Thread { val m = Cerveau.annulerVideo(a); a.runOnUiThread { Etat.reponse(m); dernier = 0; rafraichir() } }.start()
+                Thread { val m = Cerveau.annulerVideo(a); a.runOnUiThread { Annonce.dire(a, m); dernier = 0; rafraichir() } }.start()
             })
             zone.addView(c)
         }
@@ -348,7 +380,7 @@ class PageReseaux(a: Activity, ui: Ui) : Page(a, ui) {
             val (url, erreur) = Cerveau.lien(a, service)
             a.runOnUiThread {
                 if (url != null) a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                else Etat.reponse(erreur ?: "Je n'arrive pas à préparer la connexion.")
+                else Annonce.dire(a, erreur ?: "Je n'arrive pas à préparer la connexion.")
             }
         }.start()
     }

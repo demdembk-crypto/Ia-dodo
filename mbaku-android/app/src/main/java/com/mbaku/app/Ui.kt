@@ -31,8 +31,15 @@ class Ui(val c: Context) {
             text = t; textSize = taille; setTextColor(couleur)
             gravity = if (centre) Gravity.CENTER else Gravity.START
             typeface = Typeface.create(police, if (gras) Typeface.BOLD else Typeface.NORMAL)
+            // Interligne aéré et un peu d'air sous chaque texte : les phrases ne se chevauchent jamais.
+            setLineSpacing(px(3).toFloat(), 1.18f)
+            includeFontPadding = true
+            setPadding(0, 0, 0, px(3))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+
+    /** Une rangée de puces qui passe à la ligne toute seule quand il n'y a plus de place. */
+    fun rangee(): ViewGroup = Rangee(c, px(8))
 
     fun titre(t: String) = texte(t, 12f, OR, gras = true).apply { letterSpacing = 0.25f; setPadding(0, px(18), 0, px(8)) }
 
@@ -60,6 +67,7 @@ class Ui(val c: Context) {
 
     /** Pastille ronde avec un numéro (numéro de cheval). */
     fun pastille(t: String, fond: Int, couleur: Int, taille: Int = 42) = texte(t, 16f, couleur, gras = true, centre = true).apply {
+        setPadding(0, 0, 0, 0); setLineSpacing(0f, 1f); maxLines = 1
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fond) }
         layoutParams = LinearLayout.LayoutParams(px(taille), px(taille))
     }
@@ -78,6 +86,34 @@ class Ui(val c: Context) {
         setPadding(px(12), px(6), px(12), px(6))
         background = verre(14f, fond, 0x44F2C46D)
         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(8) }
+        layoutParams = ViewGroup.MarginLayoutParams(-2, -2)
     }
+}
+
+/** Disposition « en flux » : les enfants se rangent de gauche à droite et passent à la ligne. */
+class Rangee(c: Context, private val ecart: Int) : ViewGroup(c) {
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val largeur = MeasureSpec.getSize(wSpec)
+        var x = 0; var y = 0; var hLigne = 0
+        for (i in 0 until childCount) {
+            val v = getChildAt(i)
+            v.measure(MeasureSpec.makeMeasureSpec(largeur, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
+            if (x > 0 && x + v.measuredWidth > largeur) { x = 0; y += hLigne + ecart; hLigne = 0 }
+            x += v.measuredWidth + ecart; hLigne = maxOf(hLigne, v.measuredHeight)
+        }
+        setMeasuredDimension(largeur, y + hLigne)
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val largeur = r - l
+        var x = 0; var y = 0; var hLigne = 0
+        for (i in 0 until childCount) {
+            val v = getChildAt(i)
+            if (x > 0 && x + v.measuredWidth > largeur) { x = 0; y += hLigne + ecart; hLigne = 0 }
+            v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight)
+            x += v.measuredWidth + ecart; hLigne = maxOf(hLigne, v.measuredHeight)
+        }
+    }
+    override fun generateDefaultLayoutParams() = MarginLayoutParams(-2, -2)
+    override fun generateLayoutParams(p: LayoutParams?) = MarginLayoutParams(p)
+    override fun checkLayoutParams(p: LayoutParams?) = p is MarginLayoutParams
 }

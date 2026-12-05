@@ -58,6 +58,8 @@ class Orbe(context: Context) : View(context) {
 
     /** Hauteur (0..1) du centre de l'orbe dans l'écran. */
     var centreY = 0.36f
+    /** Rayon du cœur de l'orbe, en part de la largeur : réglé par l'écran pour qu'elle ne touche aucun texte. */
+    var taille = 0.17f
 
     init { setLayerType(LAYER_TYPE_HARDWARE, null) }
 
@@ -74,7 +76,7 @@ class Orbe(context: Context) : View(context) {
         val t = (maintenant - debut) / 1e9f
         val w = width.toFloat(); val h = height.toFloat()
         val cx = w / 2f; val cy = h * centreY
-        val base = min(w, h) * 0.17f
+        val base = min(w, h) * taille
 
         val phase = Etat.phase
         // Énergie et vitesse visées selon ce que fait Mbaku, atteintes en douceur.
@@ -188,7 +190,7 @@ class Orbe(context: Context) : View(context) {
     /** L'orbe est-elle touchée ? */
     fun touche(x: Float, y: Float): Boolean {
         val cx = width / 2f; val cy = height * centreY
-        val r = min(width, height) * 0.17f * 2.2f
+        val r = min(width, height) * taille * 2.2f
         val dx = x - cx; val dy = y - cy
         return dx * dx + dy * dy <= r * r
     }

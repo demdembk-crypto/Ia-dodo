@@ -32,7 +32,7 @@ import java.util.Locale
 
 /**
  * L'écran de Mbaku. Tout se fait à la voix : l'écran montre seulement ce que fait Mbaku
- * (l'orbe), ce qu'il a entendu et ce qu'il répond. Toucher l'orbe = lui parler sans dire « Mbaku ».
+ * (l'orbe et une ligne d'état). Ses réponses sont dites à voix haute, pas écrites. Toucher l'orbe = lui parler sans dire « Mbaku ».
  */
 class MainActivity : Activity() {
 
@@ -111,15 +111,14 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(px(24), px(44), px(24), px(100))
+            setPadding(px(24), px(44), px(24), px(96))
         }
 
         // En-tête : nom espacé en or + date.
         col.addView(texte("M B A K U", 15f, OR, gras = true).apply { letterSpacing = 0.35f })
         date = texte(dateDuJour(), 12f, GRIS).apply { setPadding(0, px(4), 0, 0) }
         col.addView(date)
-        comptes = texte("", 12f, GRIS).apply { setPadding(0, px(8), 0, 0); letterSpacing = 0.05f }
-        col.addView(comptes)
+        comptes = texte("", 12f, GRIS)  // (l'état des comptes est sur la page Vidéos)
         // Bouton : écoute permanente du mot « Mbaku » (on/off).
         boutonEcoute = texte("", 12f, OR_CLAIR, gras = true).apply {
             setPadding(px(16), px(9), px(16), px(9))
@@ -128,24 +127,28 @@ class MainActivity : Activity() {
         col.addView(boutonEcoute, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(10) })
         majBoutonEcoute()
 
-        // Espace pour l'orbe (dessinée derrière).
-        col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1.15f))
+        // Zone réservée à l'orbe : elle est dessinée derrière, centrée et dimensionnée sur cette zone,
+        // pour qu'aucun texte ne passe jamais dessus.
+        val zoneOrbe = View(this)
+        col.addView(zoneOrbe, LinearLayout.LayoutParams(-1, 0, 1f))
+        zoneOrbe.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (orbe.height == 0 || v.height == 0) return@addOnLayoutChangeListener
+            orbe.centreY = (v.top + v.height / 2f) / orbe.height
+            // Anneaux et particules vont jusqu'à ~2,2 fois le rayon du cœur.
+            orbe.taille = minOf(0.17f, v.height / (4.6f * minOf(orbe.width, orbe.height)))
+            orbe.invalidate()
+        }
 
-        phase = texte("", 22f, OR_CLAIR, police = "sans-serif-light").apply { letterSpacing = 0.04f }
+        // Une seule ligne d'état sous l'orbe : Mbaku parle, il n'écrit pas ses réponses.
+        phase = texte("", 21f, OR_CLAIR, police = "sans-serif-light").apply {
+            letterSpacing = 0.04f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, px(8), 0, px(2))
+        }
         col.addView(phase)
-        detail = texte("", 13f, GRIS).apply { setPadding(0, px(4), 0, 0) }
+        detail = texte("", 13f, GRIS).apply { setPadding(0, px(2), 0, 0); maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         col.addView(detail)
-
-        // Conversation : ce que tu as dit, puis la réponse.
-        entendu = texte("", 15f, GRIS, police = "sans-serif").apply {
-            setTypeface(typeface, Typeface.ITALIC); setPadding(0, px(18), 0, 0); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-        }
-        col.addView(entendu)
-        reponse = texte("", 19f, Color.WHITE, police = "sans-serif-light").apply {
-            setPadding(px(4), px(10), px(4), 0); setLineSpacing(0f, 1.15f); maxLines = 7; ellipsize = TextUtils.TruncateAt.END
-        }
-        col.addView(reponse)
-        col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        entendu = texte("", 1f, GRIS)
+        reponse = texte("", 1f, GRIS)
+        col.addView(View(this), LinearLayout.LayoutParams(-1, px(18)))
 
         // Réglages (seulement si une autorisation manque).
         reglages = LinearLayout(this).apply {
@@ -164,7 +167,6 @@ class MainActivity : Activity() {
             puces.addView(p, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = px(8) })
         }
         col.addView(puces, LinearLayout.LayoutParams(-1, -2))
-        col.addView(texte("Touche l'orbe ou dis « Mbaku »", 11f, Color.argb(120, 200, 190, 230)).apply { setPadding(0, px(12), 0, 0) })
 
         racine.addView(col, FrameLayout.LayoutParams(-1, -1))
         accueil = col
@@ -178,7 +180,7 @@ class MainActivity : Activity() {
 
         // Bandeau vocal sur les pages : Mbaku écoute partout ; touche-le pour parler.
         bandeau = TextView(this).apply {
-            textSize = 13f; setTextColor(OR_CLAIR); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            textSize = 13f; setTextColor(OR_CLAIR); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER
             setPadding(px(16), px(10), px(16), px(10)); background = verre(22f, 0x337C5CFF, 0x55F2C46D)
             visibility = View.GONE; setOnClickListener { parler() }
         }
@@ -283,13 +285,11 @@ class MainActivity : Activity() {
     private fun rafraichir() {
         if (::onglets.isInitialized && Etat.page != pageCourante) montrer(Etat.page)
         val p = Etat.phase
-        if (::bandeau.isInitialized) bandeau.text = "◉  " + p.libelle + (if (Etat.reponse.isNotBlank()) "  ·  " + Etat.reponse else "")
+        if (::bandeau.isInitialized) bandeau.text = "◉  " + p.libelle
         phase.text = p.libelle
         phase.setTextColor(if (p == Phase.ERREUR) Color.rgb(255, 140, 140) else OR_CLAIR)
         detail.text = Etat.detail
         detail.visibility = if (Etat.detail.isEmpty()) View.GONE else View.VISIBLE
-        entendu.text = if (Etat.entendu.isEmpty()) "" else "« ${Etat.entendu} »"
-        reponse.text = Etat.reponse
         puceInternet.alpha = if (p == Phase.RECHERCHE) 1f else 0.75f
         puceInternet.background = if (p == Phase.RECHERCHE) verre(20f, 0x337C5CFF, 0xAA7C5CFF.toInt()) else verre(20f, 0x18FFFFFF, 0x22FFFFFF)
         rafraichirPuces()
@@ -322,7 +322,7 @@ class MainActivity : Activity() {
             val (url, erreur) = Cerveau.lien(this, service)
             principal.post {
                 if (url != null) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                else Etat.reponse(erreur ?: "Je n'arrive pas à préparer la connexion.")
+                else Annonce.dire(this, erreur ?: "Je n'arrive pas à préparer la connexion.")
             }
         }.start()
     }
