@@ -1,4 +1,4 @@
-// MBAKU - cerveau en ligne (v1.2)
+// MBAKU - cerveau en ligne (v1.3)
 // Assistant personnel 100 % vocal, à part de Zaraki : concentration, conseils, recherches Internet.
 // Les messages (SMS, WhatsApp) sont gérés sur le téléphone : rien ne passe ici.
 // Routes : GET / (santé)  POST /appairer {cle}  POST /ask {message} (Authorization: Bearer <cle>)
@@ -468,7 +468,9 @@ async function preparerScript() {
     "Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour : " +
     '{"sujet":"3 à 6 mots","titre":"titre accrocheur de 60 caractères maximum","accroche":"première phrase choc de 8 mots maximum",' +
     '"phrases":["4 phrases de 6 à 14 mots chacune, qui racontent le fait simplement, la dernière pose une question ou fait sourire"],' +
-    '"description":"2 phrases + 4 hashtags","sources":["noms des sources"],"emoji":"un seul emoji"}. ' +
+    '"description":"2 phrases + 4 hashtags","sources":["noms des sources"],"emoji":"un emoji qui illustre l accroche",' +
+    '"emojis":["un emoji concret et différent pour chacune des 4 phrases, qui montre ce dont elle parle"]}. ' +
+    "Écris uniquement en français courant : aucun mot anglais (traduis-les, par exemple humanoïde et non humanoid). " +
     "Le texte total lu à voix haute doit durer entre 15 et 20 secondes (45 à 60 mots).";
   const messages = [{ role: "system", content: consigne }, { role: "user", content: "Trouve le sujet du jour et écris le script." }];
   const brut = await chercherWeb(messages, 0.7);
@@ -521,7 +523,7 @@ Bun.serve({
     try {
       if (req.method === "GET" && url.pathname === "/") {
         const app = await lire<{ empreinte?: string; depuis?: string }>("appareil", {});
-        return json({ nom: "MBAKU", version: "1.2", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
+        return json({ nom: "MBAKU", version: "1.3", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
       }
 
       // Premier lancement de l'appli : le téléphone crée sa propre clé secrète et s'enregistre.
@@ -669,4 +671,4 @@ Bun.serve({
   },
 });
 
-console.log("MBAKU en ligne (v1.2) — stockage " + (s3 ? "durable" : "mémoire seulement"));
+console.log("MBAKU en ligne (v1.3) — stockage " + (s3 ? "durable" : "mémoire seulement"));
