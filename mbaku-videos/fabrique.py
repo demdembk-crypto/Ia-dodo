@@ -170,6 +170,11 @@ def fabriquer(script, sortie, sans_voix=False):
     mots = mots[:n] if len(mots) >= n else mots + minutage_regulier(" ".join(texte.split()[len(mots):]), 0.5)
     debut_phrase = [mots[a][1] if a < len(mots) else 0 for a, _ in bornes]
 
+    images = illustrations(script, phrases, tmp)
+    if images:
+        return rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total, sortie)
+    print("Illustrations indisponibles : décor Mbaku animé à la place")
+
     ciel = fond()
     aurore = halo(1500, VIOLET, 0.55)
     halo_or = halo(760, OR, 0.65)
@@ -261,6 +266,185 @@ def fabriquer(script, sortie, sans_voix=False):
     if proc.wait() != 0:
         raise SystemExit("ffmpeg a échoué")
     print(f"Vidéo prête : {sortie} ({total:.1f} s)")
+
+
+# ---------------- Version animée : illustrations générées + mouvement ----------------
+
+STYLE = ("vibrant cinematic digital illustration, dynamic composition, dramatic lighting, rich colors, "
+         "highly detailed, vertical format, no text, no letters, no watermark, no logo")
+
+
+def illustrations(script, phrases, dossier):
+    """Une illustration originale par phrase, générée par IA (Pollinations, gratuit, sans clé). None si indisponible."""
+    if os.environ.get("MBAKU_SANS_IMAGES"):
+        return None
+    import urllib.parse
+    import urllib.request
+    sujet = script.get("sujet") or script.get("titre", "")
+    invites = script.get("images") or [f"{sujet}. {p}" for p in phrases]
+    chemins = []
+    for i, invite in enumerate(invites[: len(phrases)]):
+        url = ("https://image.pollinations.ai/prompt/" + urllib.parse.quote(f"{invite}. {STYLE}")
+               + f"?width=1080&height=1920&nologo=true&model=flux&seed={random.randint(1, 10**6)}")
+        chemin = os.path.join(dossier, f"image{i}.jpg")
+        ok = False
+        for essai in range(3):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mbaku/1.0"})
+                with urllib.request.urlopen(req, timeout=120) as r, open(chemin, "wb") as f:
+                    f.write(r.read())
+                im = Image.open(chemin).convert("RGB")
+                if im.width < 300:
+                    raise ValueError("image trop petite")
+                ok = True
+                break
+            except Exception as e:
+                print(f"Image {i + 1}, essai {essai + 1} : {e}")
+        if not ok:
+            return None
+        chemins.append(chemin)
+    # Recadrage au format vertical 1080x1920, avec une marge pour pouvoir zoomer et glisser.
+    images = []
+    for c in chemins:
+        im = Image.open(c).convert("RGB")
+        k = max(L * 1.25 / im.width, H * 1.25 / im.height)
+        im = im.resize((int(im.width * k), int(im.height * k)), Image.LANCZOS)
+        images.append(im)
+    return images
+
+
+def adoucir(x):
+    return 0.5 - 0.5 * math.cos(math.pi * max(0.0, min(1.0, x)))
+
+
+def rebond(x):
+    """0 → 1 avec un léger dépassement (effet « pop »)."""
+    x = max(0.0, min(1.0, x))
+    return 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2 if x < 1 else 1.0
+
+
+def cadre(im, t, duree_scene, sens):
+    """Mouvement de caméra (zoom + glissé) sur une illustration : effet « vivant »."""
+    p = adoucir(t / max(0.1, duree_scene))
+    zoom = 1.0 + 0.16 * p if sens % 2 == 0 else 1.16 - 0.14 * p
+    w, h = int(L * 1.25 / zoom), int(H * 1.25 / zoom)
+    dx = [0.2, 0.8, 0.5, 0.3, 0.7][sens % 5]
+    dy = [0.3, 0.6, 0.2, 0.7, 0.4][sens % 5]
+    x = int((im.width - w) * (dx + (0.5 - dx) * p))
+    y = int((im.height - h) * (dy + (0.5 - dy) * p))
+    return im.crop((x, y, x + w, y + h)).resize((L, H), Image.BILINEAR)
+
+
+def degrade_bas():
+    """Voile sombre en bas et en haut pour que le texte reste lisible sur n'importe quelle image."""
+    v = Image.new("RGBA", (L, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(v)
+    for y in range(H):
+        a = 0
+        if y > H * 0.45:
+            a = int(215 * ((y - H * 0.45) / (H * 0.55)) ** 1.3)
+        elif y < 260:
+            a = int(140 * (1 - y / 260))
+        d.line([(0, y), (L, y)], fill=(6, 4, 14, a))
+    return v
+
+
+def rendu_anime(script, phrases, bornes, mots, debut_phrase, images, mp3, total, sortie):
+    voile = degrade_bas()
+    badge = orbe(34)
+    lueur = halo(160, OR, 0.7)
+    f_marque = police(34)
+    f_accroche = police(96)
+    f_texte = police(80)
+    f_bas = police(34, gras=False)
+    rnd = random.Random(11)
+    poussieres = [(rnd.uniform(0, L), rnd.uniform(0, H), rnd.uniform(14, 40), rnd.uniform(2, 5), rnd.uniform(0, 6.28)) for _ in range(40)]
+    texte_brut = [p.split() for p in phrases]
+    fins = debut_phrase[1:] + [total]
+
+    proc = subprocess.Popen(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{L}x{H}", "-r", str(IPS), "-i", "-",
+         "-i", mp3, "-filter_complex", "[1:a]apad,atrim=0:" + f"{total:.2f}" + "[a]", "-map", "0:v", "-map", "[a]",
+         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+         "-movflags", "+faststart", "-shortest", sortie],
+        stdin=subprocess.PIPE)
+
+    for i in range(int(total * IPS)):
+        t = i / IPS
+        idx = max([j for j, dp in enumerate(debut_phrase) if dp <= t + 0.05] or [0])
+        debut, fin = (0.0 if idx == 0 else debut_phrase[idx]), fins[idx]
+        age = t - debut
+
+        # Image de la scène, avec mouvement de caméra ; fondu enchaîné sur la scène précédente.
+        img = cadre(images[idx], age, fin - debut + 0.4, idx)
+        if idx > 0 and age < 0.35:
+            prec = cadre(images[idx - 1], t - (0.0 if idx == 1 else debut_phrase[idx - 1]), debut - (0.0 if idx == 1 else debut_phrase[idx - 1]) + 0.4, idx - 1)
+            img = Image.blend(prec, img, adoucir(age / 0.35))
+        im = img.convert("RGBA")
+        im.alpha_composite(voile)
+        d = ImageDraw.Draw(im)
+
+        # Poussières lumineuses qui montent doucement.
+        for x0, y0, v, r, ph in poussieres:
+            y = (y0 - t * v * 6) % H
+            x = x0 + 18 * math.sin(t * 0.8 + ph)
+            a = int(110 + 90 * math.sin(t * 2 + ph))
+            d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 230, 180, max(30, a)))
+
+        # Badge Mbaku (petite orbe qui pulse) en haut.
+        pouls = 1 + 0.08 * math.sin(t * 5)
+        g = lueur.resize((int(160 * pouls),) * 2)
+        im.alpha_composite(g, (L // 2 - 150 - g.width // 2, 128 - g.height // 2))
+        im.alpha_composite(badge, (L // 2 - 150 - 34, 128 - 34))
+        d.text((L // 2 - 95, 108), "M B A K U", font=f_marque, fill=OR)
+
+        # Sous-titres « pop » : chaque mot apparaît en rebondissant au moment où il est dit.
+        a_mot, _ = bornes[idx]
+        fnt = f_accroche if idx == 0 else f_texte
+        lignes = lignes_de_mots(texte_brut[idx], fnt, L - 130)
+        hl = int(fnt.size * 1.2)
+        y = int(H * (0.60 if idx else 0.50)) - (len(lignes) * hl) // 2
+        if idx == 0:  # l'accroche arrive avec un zoom
+            y += int(60 * (1 - rebond(age / 0.4)))
+        # Panneau sombre translucide derrière les sous-titres (lisible sur n'importe quelle image).
+        panneau = Image.new("RGBA", (L - 60, len(lignes) * hl + 60), (0, 0, 0, 0))
+        ImageDraw.Draw(panneau).rounded_rectangle([0, 0, panneau.width - 1, panneau.height - 1], radius=40, fill=(10, 6, 22, 120))
+        im.alpha_composite(panneau, (30, y - 28))
+        for ligne in lignes:
+            largeur = fnt.getlength(" ".join(m for m, _ in ligne))
+            x = (L - largeur) / 2
+            for m, j in ligne:
+                gidx = a_mot + j
+                t_mot = mots[gidx][1] if gidx < len(mots) else debut
+                fin_mot = mots[gidx][2] if gidx < len(mots) else fin
+                apparu = t >= t_mot - 0.04 or idx == 0
+                lw = fnt.getlength(m)
+                if apparu:
+                    k = 1.0 if idx == 0 else rebond((t - t_mot + 0.04) / 0.22)
+                    courant = t_mot <= t <= fin_mot + 0.1
+                    if courant and idx > 0:
+                        d.rounded_rectangle([x - 12, y - 4, x + lw + 12, y + fnt.size + 14], radius=18, fill=OR)
+                        couleur = (20, 12, 30)
+                    else:
+                        couleur = OR_CLAIR if idx == 0 else BLANC
+                    dy = int((1 - k) * 40)
+                    if not (courant and idx > 0):
+                        d.text((x + 4, y + 5 + dy), m, font=fnt, fill=(0, 0, 0))
+                    d.text((x, y + dy), m, font=fnt, fill=couleur)
+                x += lw + fnt.getlength(" ")
+            y += hl
+
+        # Barre de progression + invitation.
+        d.rounded_rectangle([90, H - 200, L - 90, H - 190], radius=5, fill=(70, 60, 95))
+        d.rounded_rectangle([90, H - 200, 90 + int((L - 180) * min(1, t / total)), H - 190], radius=5, fill=OR)
+        ecrire_centre(d, H - 165, "Abonne-toi pour l'actu en 20 secondes", f_bas, (230, 222, 250), ombre=False)
+
+        proc.stdin.write(im.convert("RGB").tobytes())
+
+    proc.stdin.close()
+    if proc.wait() != 0:
+        raise SystemExit("ffmpeg a échoué")
+    print(f"Vidéo animée prête : {sortie} ({total:.1f} s)")
 
 
 if __name__ == "__main__":
