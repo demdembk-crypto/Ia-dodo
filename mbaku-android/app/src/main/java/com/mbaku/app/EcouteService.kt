@@ -344,11 +344,16 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     /* ---------------- 2. Écouter ta demande ---------------- */
 
+    /** Erreurs passagères du micro de Google (micro pas encore libéré, service occupé…) : on réessaie au lieu de se rendormir. */
+    private var essaisMicro = 0
+
     private fun ecouterDemande() {
         if (enPause) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { dire("La reconnaissance vocale n'est pas disponible sur ce téléphone.", "dodo"); return }
         if (derniereParole == 0L || !enConversation) derniereParole = System.currentTimeMillis()
-        reco?.destroy()
+        // Un seul écouteur réutilisé : le détruire et le recréer juste après une réponse
+        // provoquait « occupé » sur beaucoup de téléphones, et Mbaku retournait en veille.
+        if (reco != null) { try { reco?.cancel() } catch (_: Exception) {}; demarrerEcoute(); return }
         reco = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) { Etat.phase(Phase.ECOUTE); premierPlan("Je t'écoute…") }
@@ -366,6 +371,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                     Etat.niveau = 0f
                     val brut = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
                     val q = brut?.replace(Regex("^(m ?bak?ou|mbaku|baku)[ ,]*", RegexOption.IGNORE_CASE), "")?.trim()
+                    essaisMicro = 0
                     when {
                         q.isNullOrEmpty() -> continuer()
                         Voix.estDodo(q) -> { Etat.entendu(q); dire("D'accord, je me mets en veille. Dis Mbaku quand tu as besoin de moi.", "dodo") }
@@ -377,17 +383,41 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                     // Silence : on garde la sourdine pour réécouter sans bip ; sinon on remet le son.
                     val silence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     if (!silence || !enConversation || System.currentTimeMillis() - derniereParole > SILENCE_MAX) couperBip(false)
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) continuer()
-                    else principal.postDelayed({ guetter() }, 300)
+                    if (silence) { essaisMicro = 0; continuer(); return }
+                    // Micro occupé, client, audio, réseau : en conversation, on réessaie jusqu'à 4 fois.
+                    if (enConversation && essaisMicro < 4 && System.currentTimeMillis() - derniereParole <= SILENCE_MAX) {
+                        essaisMicro++
+                        val recreer = error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                            error == 11 /* ERROR_SERVER_DISCONNECTED */
+                        principal.postDelayed({
+                            if (!actif || !enConversation || enPause) return@postDelayed
+                            if (recreer) { try { reco?.destroy() } catch (_: Exception) {}; reco = null }
+                            ecouterDemande()
+                        }, 400L * essaisMicro)
+                        return
+                    }
+                    essaisMicro = 0
+                    principal.postDelayed({ guetter() }, 300)
                 }
             })
         }
+        demarrerEcoute()
+    }
+
+    private fun demarrerEcoute() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // Laisse le temps de réfléchir avant de répondre (sans couper au premier silence).
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
         couperBip(true)
-        reco?.startListening(i)
+        try { reco?.startListening(i) } catch (e: Exception) {
+            try { reco?.destroy() } catch (_: Exception) {}
+            reco = null
+            principal.postDelayed({ if (actif && enConversation) ecouterDemande() else guetter() }, 500)
+        }
     }
 
     /** Silence : on réécoute, sauf après 30 secondes sans rien entendre → veille. */
@@ -462,8 +492,13 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         if (!actif || enPause) return
         enAttente.removeFirstOrNull()?.let { dire(it, "annonce"); return }
         when (id) {
-            "oui" -> ecouterDemande()
-            "fin" -> if (enConversation) { derniereParole = System.currentTimeMillis(); ecouterDemande() } else guetter()
+            // Petite pause : le haut-parleur libère le son avant que le micro s'ouvre.
+            "oui" -> principal.postDelayed({ if (actif && !enPause) ecouterDemande() }, 250)
+            "fin" -> if (enConversation) {
+                derniereParole = System.currentTimeMillis()
+                essaisMicro = 0
+                principal.postDelayed({ if (actif && enConversation && !enPause) ecouterDemande() else if (actif) guetter() }, 350)
+            } else guetter()
             else -> guetter()
         }
     }
