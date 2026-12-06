@@ -415,13 +415,14 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                     ?: Messagerie.traiter(this, q)
                     ?: heure(q)
             } catch (e: Exception) { null }
-            if (local != null) { principal.post { dire(local, "fin") }; return@Thread }
+            if (local != null) { Journal.ajouter(this, q, local); principal.post { dire(local, "fin") }; return@Thread }
             if (Regex("(cherche|recherche|actualit|actu |info|news|météo|meteo|résultat|resultat|score|prix|qui est|c'est quoi|combien)", RegexOption.IGNORE_CASE).containsMatchIn(q)) {
                 Etat.phase(Phase.RECHERCHE)
             }
             val r = Cerveau.demander(this, q)
             // Le cerveau peut demander une action sur le téléphone (ouvrir une appli, appeler, alarme…).
             val (texte, action) = Actions.extraire(r.texte)
+            Journal.ajouter(this, q, texte.ifBlank { "C'est fait." }, r.liens)
             principal.post {
                 val souci = action?.let { try { Actions.executer(this, it) {} } catch (e: Exception) { "Je n'ai pas pu le faire." } }
                 dire(listOfNotNull(texte.ifBlank { null }, souci).joinToString(" ").ifBlank { "C'est fait." }, "fin")

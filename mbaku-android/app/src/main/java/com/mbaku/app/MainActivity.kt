@@ -178,7 +178,7 @@ class MainActivity : Activity() {
         voile = View(this).apply { setBackgroundColor(Color.argb(215, 7, 6, 13)); visibility = View.GONE }
         racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
         val ui = Ui(this)
-        pages = listOf(PageQuinte(this, ui), PageSentinelle(this, ui) { requestPermissions(it, 2) }, PageReseaux(this, ui), PageCourses(this, ui))
+        pages = listOf(PageQuinte(this, ui), PageSentinelle(this, ui) { requestPermissions(it, 2) }, PageReseaux(this, ui), PageCourses(this, ui), PageChat(this, ui))
         for (pg in pages) { pg.vue.visibility = View.GONE; racine.addView(pg.vue, FrameLayout.LayoutParams(-1, -1)) }
 
         // Bandeau vocal sur les pages : Mbaku écoute partout ; touche-le pour parler.
@@ -195,14 +195,14 @@ class MainActivity : Activity() {
             background = verre(26f, 0xE6120C22.toInt(), 0x33F2C46D)
             setPadding(px(6), px(6), px(6), px(6))
         }
-        // Onglets rangés par numéro de page ; affichés dans l'ordre Mbaku, Quinté, Courses, Sentinelle, Vidéos.
-        onglets = listOf("◉\nMbaku", "🏇\nQuinté", "🛡\nSentinelle", "▶\nVidéos", "📋\nCourses").mapIndexed { i, t ->
-            texte(t, 11f, GRIS, gras = true).apply {
+        // Onglets rangés par numéro de page ; affichés dans l'ordre Mbaku, Quinté, Courses, Chat, Sentinelle, Vidéos.
+        onglets = listOf("◉\nMbaku", "🏇\nQuinté", "🛡\nSentinelle", "▶\nVidéos", "📋\nCourses", "💬\nChat").mapIndexed { i, t ->
+            texte(t, 10f, GRIS, gras = true).apply {
                 setPadding(0, px(6), 0, px(6)); setLineSpacing(0f, 1.1f); maxLines = 2
                 setOnClickListener { Etat.page(i) }
             }
         }
-        for (i in listOf(0, 1, 4, 2, 3)) nav.addView(onglets[i], LinearLayout.LayoutParams(0, -2, 1f))
+        for (i in listOf(0, 1, 4, 5, 2, 3)) nav.addView(onglets[i], LinearLayout.LayoutParams(0, -2, 1f))
         racine.addView(nav, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = px(12); rightMargin = px(12); bottomMargin = px(14) })
         setContentView(racine)
         montrer(0)

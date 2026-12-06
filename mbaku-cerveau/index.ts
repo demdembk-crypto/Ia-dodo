@@ -78,6 +78,11 @@ function personnalite() {
     "[[ACTION {json}]]. Formats : {\"t\":\"ouvrir\",\"app\":\"nom\"} {\"t\":\"appeler\",\"nom\":\"contact\",\"num\":\"\"} " +
     "{\"t\":\"alarme\",\"h\":7,\"m\":30} {\"t\":\"minuteur\",\"s\":300} {\"t\":\"itineraire\",\"lieu\":\"\"} " +
     "{\"t\":\"musique\",\"q\":\"\"} {\"t\":\"web\",\"q\":\"\"}. Jamais d'action non demandée. " +
+    "Tu fabriques et publies toi-même des vidéos courtes (15 à 20 secondes) d'actualité vérifiée sur sa chaîne YouTube et son compte TikTok : " +
+    "deux par semaine, le mardi et le vendredi vers 17 h, tu le préviens une heure avant et il peut dire « annule la vidéo ». " +
+    "Ne dis jamais que tu ne peux pas faire ou publier de vidéos ; s'il demande l'état de ses comptes, dis-lui de regarder la page Vidéos. " +
+    "Quand un lien est utile (site, vidéo, article, itinéraire), ne le lis pas : ajoute à la toute fin une ligne [[LIENS url1 url2]] ; " +
+    "il apparaîtra dans l'onglet Chat de l'appli, et dis simplement « je t'ai mis le lien dans le chat ». " +
     "Si la question demande une information récente ou que tu ne connais pas avec certitude (actualité, résultats, météo, prix, horaires, " +
     "une personne, un événement, un produit), réponds UNIQUEMENT par : RECHERCHE: suivi de la requête à chercher sur Internet."
   );
@@ -170,7 +175,7 @@ async function chercherWeb(messages: { role: string; content: string }[], temper
 async function rechercher(requete: string, question: string): Promise<string> {
   const consigne =
     "Tu es MBAKU. Cherche sur Internet puis réponds en français, en deux à quatre phrases courtes faites pour être lues à voix haute, " +
-    "sans liens, sans listes ni symboles. Donne les faits vérifiés les plus récents et précise la date si c'est utile. " +
+    "sans lire de liens, sans listes ni symboles. Si un lien est utile, ajoute à la toute fin une ligne [[LIENS url1 url2]] (au plus 3 liens réels trouvés dans ta recherche). Donne les faits vérifiés les plus récents et précise la date si c'est utile. " +
     "Nous sommes le " + maintenant() + " (heure de Paris).";
   const messages = [
     { role: "system", content: consigne },
@@ -194,7 +199,14 @@ function nettoyer(t: string) {
     .trim();
 }
 
-async function repondre(question: string): Promise<{ reponse: string; recherche: boolean }> {
+/** Sépare les liens (ligne [[LIENS …]] ou adresses dans le texte) de ce qui sera dit à voix haute. */
+function extraireLiens(t: string): string[] {
+  const l = new Set<string>();
+  for (const m of t.matchAll(/https?:\/\/[^\s\])>"'»,]+/g)) l.add(m[0].replace(/[.;:]+$/, ""));
+  return [...l].slice(0, 5);
+}
+
+async function repondre(question: string): Promise<{ reponse: string; recherche: boolean; liens?: string[] }> {
   await charger();
   const q = question.trim().slice(0, 2000);
 
@@ -218,7 +230,7 @@ async function repondre(question: string): Promise<{ reponse: string; recherche:
   if (SUJET_ZARAKI.test(q)) {
     const rz = await demanderZaraki(q);
     if (rz) {
-      const reponse = nettoyer(rz);
+      const reponse = nettoyer(rz.replace(/\[\[LIENS[^\]]*\]\]/g, ""));
       historique.push({ role: "user", content: q }, { role: "assistant", content: reponse });
       historique = historique.slice(-40);
       await ecrire("historique", historique);
@@ -235,11 +247,12 @@ async function repondre(question: string): Promise<{ reponse: string; recherche:
     recherche = true;
     brut = await rechercher(r[1].trim(), q);
   }
-  const reponse = nettoyer(brut) || "Je n'ai pas de réponse pour l'instant.";
+  const liens = extraireLiens(brut);
+  const reponse = nettoyer(brut.replace(/\[\[LIENS[^\]]*\]\]/g, "")) || (liens.length ? "Je t'ai mis le lien dans le chat." : "Je n'ai pas de réponse pour l'instant.");
   historique.push({ role: "user", content: q }, { role: "assistant", content: reponse });
   historique = historique.slice(-40);
   await ecrire("historique", historique);
-  return { reponse, recherche };
+  return { reponse, recherche, liens };
 }
 
 /* ---------------- Zaraki : le cerveau des courses et du foot ---------------- */

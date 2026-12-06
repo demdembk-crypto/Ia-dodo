@@ -8,7 +8,7 @@ import java.security.SecureRandom
 
 /** Appels au cerveau MBAKU en ligne. À appeler hors du fil principal. */
 object Cerveau {
-    class Reponse(val texte: String, val recherche: Boolean)
+    class Reponse(val texte: String, val recherche: Boolean, val liens: List<String> = emptyList())
 
     /**
      * Clé secrète propre à ce téléphone, créée au premier lancement et enregistrée auprès du cerveau.
@@ -49,7 +49,8 @@ object Cerveau {
                 val r = post("/ask", JSONObject().put("message", question), cle(c)); code = r.first; json = r.second
             }
             when {
-                code in 200..299 -> Reponse(json.optString("reponse").ifEmpty { "Je n'ai pas de réponse." }, json.optBoolean("recherche"))
+                code in 200..299 -> Reponse(json.optString("reponse").ifEmpty { "Je n'ai pas de réponse." }, json.optBoolean("recherche"),
+                    json.optJSONArray("liens")?.let { a -> List(a.length()) { a.optString(it) }.filter { it.startsWith("http") } } ?: emptyList())
                 code == 429 -> Reponse("Je suis très sollicité, réessaie dans une minute.", false)
                 else -> Reponse(json.optString("error").ifEmpty { "Mon cerveau a un souci, réessaie." }, false)
             }
