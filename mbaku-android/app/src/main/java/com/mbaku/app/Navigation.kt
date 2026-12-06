@@ -6,6 +6,7 @@ object Navigation {
         val s = Concentration.simple(phrase)
         if (!Regex("\\b(ouvre|ouvrir|montre|affiche|va sur|va a|va dans|retour|retourne|reviens|page|onglet)\\b").containsMatchIn(s)) return null
         val (page, dit) = when {
+            Regex("(toutes|tout) (les )?courses|les reunions|programme|page (des )?courses").containsMatchIn(s) -> 4 to "Voici toutes les courses du jour."
             Regex("quinte|course|cheva|turf|pmu").containsMatchIn(s) && Regex("page|onglet|ouvre|montre|affiche|va").containsMatchIn(s) -> 1 to "Voici la page Quinté."
             Regex("sentinel").containsMatchIn(s) -> 2 to "Voici la page Sentinelle."
             Regex("you ?tube|tik ?tok|reseau|video").containsMatchIn(s) && Regex("page|onglet").containsMatchIn(s) -> 3 to "Voici la page YouTube et TikTok."

@@ -1,8 +1,8 @@
 // MBAKU - cerveau en ligne (v2.0) : la seule voix ; Zaraki reste le cerveau des courses et du foot.
-// Assistant personnel 100 % vocal, à part de Zaraki : concentration, conseils, recherches Internet.
+// Assistant personnel 100 % vocal : concentration, conseils, recherches Internet, actions sur le téléphone.
 // Les messages (SMS, WhatsApp) sont gérés sur le téléphone : rien ne passe ici.
 // Routes : GET / (santé)  POST /appairer {cle}  POST /ask {message} (Authorization: Bearer <cle>)
-// Variables : GROQ_API_KEY, GEMINI_API_KEY, S3_* (références vers le service zaraki),
+// Variables : GROQ_API_KEY, GEMINI_API_KEY, S3_*, ZARAKI_TOKEN (références vers le service zaraki),
 //   MBAKU_REAPPAIRER=1 pour autoriser un nouveau téléphone, MODELE, MODELE_RECHERCHE, GEMINI_MODEL
 import { S3Client } from "bun";
 import { createRemoteJWKSet, jwtVerify } from "jose@5";
@@ -271,11 +271,12 @@ async function demanderZaraki(q: string): Promise<string | null> {
 }
 
 /** Page Quinté de l'appli : la course du jour analysée par Zaraki, le duel et le bilan. */
-async function pageQuinte() {
+async function pageQuinte(r?: number, c?: number) {
+  const une = !!(r && c);
   const [piste, duel, suivi] = await Promise.all([
-    zaraki("/piste").catch((e) => ({ erreur: e?.message || String(e) })),
-    zaraki("/duel").catch(() => null),
-    zaraki("/suivi").catch(() => null),
+    zaraki(une ? `/piste?r=${r}&c=${c}` : "/piste").catch((e) => ({ erreur: e?.message || String(e) })),
+    une ? null : zaraki("/duel").catch(() => null),
+    une ? null : zaraki("/suivi").catch(() => null),
   ]);
   const cl: any[] = piste?.classement || [];
   const parNum = new Map(cl.map((l: any) => [l.num, l]));
@@ -298,6 +299,22 @@ async function pageQuinte() {
       courses: suivi.courses, gagnantDans5: suivi.gagnant_dans_les_5, tierceDans5: suivi.tierce_dans_les_5,
       moyenneDans5: suivi.moyenne_dans_les_5, quinte: suivi.quinte,
     } : null,
+  };
+}
+
+/** Page Courses de l'appli : toutes les réunions et toutes les courses du jour (programme PMU via Zaraki). */
+async function pageProgramme(date?: string) {
+  const p = await zaraki("/programme" + (date && /^\d{8}$/.test(date) ? "?date=" + date : ""), {}, 30_000);
+  return {
+    date: p.date || "",
+    quinte: p.quinte || null,
+    reunions: (p.reunions || []).map((re: any) => ({
+      r: re.r, hippodrome: re.hippodrome || "", pays: re.pays || "",
+      courses: (re.courses || []).map((co: any) => ({
+        r: co.r, c: co.c, heure: co.heure || "", nom: co.libelle || "", discipline: co.discipline || "", distance: co.distance || 0,
+        partants: co.partants || 0, quinte: !!co.quinte, statut: co.statut || "", arrivee: co.arrivee || [],
+      })),
+    })),
   };
 }
 
@@ -625,7 +642,7 @@ Bun.serve({
     try {
       if (req.method === "GET" && url.pathname === "/") {
         const app = await lire<{ empreinte?: string; depuis?: string }>("appareil", {});
-        return json({ nom: "MBAKU", version: "2.0", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire" });
+        return json({ nom: "MBAKU", version: "2.0", enLigne: true, telephoneAppaire: !!app.empreinte, stockage: s3 ? "durable" : "mémoire", zaraki: !!env.ZARAKI_TOKEN, version_courses: 1 });
       }
 
       // Premier lancement de l'appli : le téléphone crée sa propre clé secrète et s'enregistre.
@@ -760,7 +777,17 @@ Bun.serve({
 
       if (req.method === "GET" && url.pathname === "/quinte") {
         if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
-        return json(await pageQuinte());
+        const r = Number(url.searchParams.get("r") || 0) || undefined;
+        const c = Number(url.searchParams.get("c") || 0) || undefined;
+        return json(await pageQuinte(r, c));
+      }
+      if (req.method === "GET" && url.pathname === "/programme") {
+        if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
+        try {
+          return json(await pageProgramme(url.searchParams.get("date") || undefined));
+        } catch (e: any) {
+          return json({ erreur: "Je n'arrive pas à avoir le programme des courses : " + (e?.message || e) }, 502);
+        }
       }
       if (req.method === "GET" && url.pathname === "/reseaux") {
         if (!(await autorise(req))) return json({ error: "Téléphone non reconnu." }, 401);
@@ -782,4 +809,4 @@ Bun.serve({
   },
 });
 
-console.log("MBAKU en ligne (v2.0) — stockage " + (s3 ? "durable" : "mémoire seulement"));
+console.log("MBAKU en ligne (v2.0) — stockage " + (s3 ? "durable" : "mémoire seulement") + ", Zaraki " + (env.ZARAKI_TOKEN ? "relié" : "non relié"));

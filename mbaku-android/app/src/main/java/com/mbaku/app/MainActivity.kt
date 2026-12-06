@@ -73,7 +73,7 @@ class MainActivity : Activity() {
     private lateinit var onglets: List<TextView>
     private var pageCourante = -1
 
-    /** Affiche une page : 0 Accueil (l'orbe), 1 Quinté, 2 Sentinelle, 3 YouTube & TikTok. */
+    /** Affiche une page : 0 Accueil (l'orbe), 1 Quinté, 2 Sentinelle, 3 YouTube & TikTok, 4 Toutes les courses. */
     private fun montrer(i: Int) {
         if (i == pageCourante) return
         pageCourante = i
@@ -163,6 +163,9 @@ class MainActivity : Activity() {
         puceConcentration = puce("◎  Concentration")
         puceMessages = puce("✉  Messages")
         puceInternet = puce("◍  Internet")
+        puceConcentration.setOnClickListener { toucherConcentration() }
+        puceMessages.setOnClickListener { toucherMessages() }
+        puceInternet.setOnClickListener { toucherInternet() }
         listOf(puceConcentration, puceMessages, puceInternet).forEachIndexed { i, p ->
             puces.addView(p, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = px(8) })
         }
@@ -175,7 +178,7 @@ class MainActivity : Activity() {
         voile = View(this).apply { setBackgroundColor(Color.argb(215, 7, 6, 13)); visibility = View.GONE }
         racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
         val ui = Ui(this)
-        pages = listOf(PageQuinte(this, ui), PageSentinelle(this, ui) { requestPermissions(it, 2) }, PageReseaux(this, ui))
+        pages = listOf(PageQuinte(this, ui), PageSentinelle(this, ui) { requestPermissions(it, 2) }, PageReseaux(this, ui), PageCourses(this, ui))
         for (pg in pages) { pg.vue.visibility = View.GONE; racine.addView(pg.vue, FrameLayout.LayoutParams(-1, -1)) }
 
         // Bandeau vocal sur les pages : Mbaku écoute partout ; touche-le pour parler.
@@ -192,12 +195,14 @@ class MainActivity : Activity() {
             background = verre(26f, 0xE6120C22.toInt(), 0x33F2C46D)
             setPadding(px(6), px(6), px(6), px(6))
         }
-        onglets = listOf("◉\nMbaku", "🏇\nQuinté", "🛡\nSentinelle", "▶\nVidéos").mapIndexed { i, t ->
+        // Onglets rangés par numéro de page ; affichés dans l'ordre Mbaku, Quinté, Courses, Sentinelle, Vidéos.
+        onglets = listOf("◉\nMbaku", "🏇\nQuinté", "🛡\nSentinelle", "▶\nVidéos", "📋\nCourses").mapIndexed { i, t ->
             texte(t, 11f, GRIS, gras = true).apply {
-                setPadding(0, px(6), 0, px(6)); setLineSpacing(0f, 1.1f)
+                setPadding(0, px(6), 0, px(6)); setLineSpacing(0f, 1.1f); maxLines = 2
                 setOnClickListener { Etat.page(i) }
-            }.also { nav.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+            }
         }
+        for (i in listOf(0, 1, 4, 2, 3)) nav.addView(onglets[i], LinearLayout.LayoutParams(0, -2, 1f))
         racine.addView(nav, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { leftMargin = px(12); rightMargin = px(12); bottomMargin = px(14) })
         setContentView(racine)
         montrer(0)
@@ -236,6 +241,48 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         if (intent?.action == "android.intent.action.VOICE_COMMAND") parler()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (pageCourante == 4 && (pages[3] as PageCourses).retour()) return
+        if (pageCourante > 0) { Etat.page(0); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    /* ---------------- Les trois boutons de l'accueil ---------------- */
+
+    /** Concentration : lance une séance de 25 minutes, ou l'arrête si une séance est en cours. */
+    private fun toucherConcentration() {
+        val phrase = if (Concentration.active) Concentration.traiter(this, "arrête la concentration") { Annonce.dire(this, it) }
+            else Concentration.traiter(this, "lance le mode concentration 25 minutes") { Annonce.dire(applicationContext, it) }
+        phrase?.let { Annonce.dire(this, it) }
+        rafraichirPuces()
+    }
+
+    /** Messages : lit à voix haute les nouveaux messages WhatsApp (ou explique comment les activer). */
+    private fun toucherMessages() {
+        if (!MessagesEcoute.autorise(this)) {
+            Annonce.dire(this, "Pour que je lise tes messages WhatsApp, active Mbaku dans la liste qui s'ouvre, puis reviens.")
+            try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
+            return
+        }
+        val nonLus = synchronized(MessagesEcoute.recus) { MessagesEcoute.recus.filter { !it.lu }.also { l -> l.forEach { it.lu = true } } }
+        val texte = if (nonLus.isEmpty()) "Tu n'as aucun nouveau message. Pour répondre ou écrire à quelqu'un, dis « Mbaku, envoie un message à » puis le nom."
+        else {
+            val debut = if (nonLus.size == 1) "Tu as un nouveau message. " else "Tu as ${nonLus.size} nouveaux messages. "
+            debut + nonLus.takeLast(5).joinToString(" ") { m ->
+                (if (m.de == m.conv) "${m.de} dit : " else "${m.de}, dans ${m.conv}, dit : ") + m.texte.take(220) + "."
+            } + " Pour répondre, dis « Mbaku, réponds à » puis le nom."
+        }
+        Annonce.dire(this, texte)
+        rafraichirPuces()
+    }
+
+    /** Internet : Mbaku t'écoute tout de suite ; dis ce que tu veux chercher. */
+    private fun toucherInternet() {
+        Etat.phase(Etat.phase, "Dis ce que tu veux chercher sur Internet")
+        parler()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

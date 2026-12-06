@@ -41,7 +41,8 @@ abstract class Page(val a: Activity, val ui: Ui) {
 /* ======================= Quinté (Zaraki) ======================= */
 
 class PageQuinte(a: Activity, ui: Ui) : Page(a, ui) {
-    private val zone = ui.colonne()
+    private val vueCourse = VueCourse(a, ui)
+    private val zone = vueCourse.zone
     private var dernier = 0L
 
     init {
@@ -56,12 +57,17 @@ class PageQuinte(a: Activity, ui: Ui) : Page(a, ui) {
         dernier = System.currentTimeMillis()
         zone.removeAllViews()
         zone.addView(ui.texte("Zaraki analyse la course…", 15f, Ui.GRIS).apply { setPadding(0, ui.px(20), 0, ui.px(20)) })
-        enArrierePlan({ Cerveau.page(a, "/quinte") }) { afficher(it) }
+        enArrierePlan({ Cerveau.page(a, "/quinte") }) { vueCourse.afficher(it) { dernier = 0 } }
     }
+}
 
-    private fun afficher(j: JSONObject?) {
+/** Affichage d'une course analysée par Zaraki (carte, sélection, outsiders, duel, bilan) : pages Quinté et Courses. */
+class VueCourse(val a: Activity, val ui: Ui) {
+    val zone: LinearLayout = ui.colonne()
+
+    fun afficher(j: JSONObject?, surErreur: () -> Unit = {}) {
         zone.removeAllViews()
-        if (j == null) { zone.addView(ui.texte("Je n'arrive pas à joindre Zaraki. Vérifie internet puis touche Actualiser.", 15f, Ui.ROUGE)); dernier = 0; return }
+        if (j == null) { zone.addView(ui.texte("Je n'arrive pas à joindre Zaraki. Vérifie internet puis touche Actualiser.", 15f, Ui.ROUGE)); surErreur(); return }
         val course = j.optJSONObject("course")
         if (course == null) {
             zone.addView(ui.texte(j.optString("erreur").ifBlank { "Pas de quinté aujourd'hui." }.replaceFirstChar { it.uppercase() }, 16f, Ui.GRIS)); return
