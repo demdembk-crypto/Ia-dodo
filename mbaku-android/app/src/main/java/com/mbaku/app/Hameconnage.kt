@@ -54,8 +54,30 @@ object Hameconnage {
         score += minOf(3, MOTS.count { s.contains(it) })
         // Expéditeur inconnu (numéro au lieu d'un nom de contact)
         if (Regex("^[+0-9 .()-]{6,}$").matches(titre.trim())) score += 1
-        if (!lien && score < 4) return
-        if (score < 3) return
+        val inconnu = Regex("^[+0-9 .()-]{6,}$").matches(titre.trim())
+        val net = (lien && score >= 3) || score >= 4
+        if (!net) {
+            // Cas douteux : on demande l'avis de Sentinel chez Zaraki (expéditeur inconnu ou lien, avec au moins un indice).
+            if (score >= 2 || (lien && (inconnu || score >= 1))) {
+                val ctx = service.applicationContext
+                val cleNotif = sbn.key
+                Thread {
+                    val avis = Cerveau.sentinelAnalyser(ctx, corps, titre) ?: return@Thread
+                    val de = titre.ifBlank { "un expéditeur inconnu" }
+                    when (avis.first) {
+                        "arnaque" -> {
+                            if (lien) try { service.cancelNotification(cleNotif) } catch (_: Exception) {}
+                            Sentinelle.prefs(ctx).edit().putInt("messagesSuspects", Sentinelle.prefs(ctx).getInt("messagesSuspects", 0) + 1).apply()
+                            Sentinelle.alerter(ctx, "Arnaque probable de $de",
+                                avis.second.ifBlank { "Message d'arnaque." } + (if (lien) " J'ai masqué la notification." else "") + " Ne clique sur rien et ne donne jamais tes codes.", true)
+                        }
+                        "suspect" -> Sentinelle.alerter(ctx, "Message douteux de $de",
+                            avis.second.ifBlank { "Il ressemble à une arnaque." } + " Ne réponds pas et n'envoie ni argent ni code.", false)
+                    }
+                }.start()
+            }
+            return
+        }
 
         val de = titre.ifBlank { "un expéditeur inconnu" }
         val p = Sentinelle.prefs(service)

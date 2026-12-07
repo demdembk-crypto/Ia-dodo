@@ -72,6 +72,7 @@ object Sentinelle {
      */
     fun alerter(c: Context, titre: String, texte: String, grave: Boolean, action: Pair<String, Intent>? = null) {
         noter(c, titre, texte)
+        Cerveau.sentinelSignaler(c, titre, texte, grave)
         if (!active(c)) return
         bip(grave)
         try {
@@ -152,13 +153,14 @@ object Sentinelle {
         val j = try { JSONArray(p.getString(CLE_JOURNAL, "[]")) } catch (_: Exception) { JSONArray() }
         val depuis = System.currentTimeMillis() - 24 * 3600_000L
         val recents = (0 until j.length()).map { j.getJSONObject(it) }.filter { it.optLong("t") > depuis }
-        if (recents.isEmpty()) return "$etat Rien à signaler depuis 24 heures, tout est calme."
+        val serveur = try { Cerveau.sentinelResume(c)?.let { " $it" } ?: "" } catch (_: Exception) { "" }
+        if (recents.isEmpty()) return "$etat Rien à signaler sur le téléphone depuis 24 heures, tout est calme.$serveur"
         val nouveaux = recents.filter { !it.optBoolean("lu") }
         val aLire = (if (nouveaux.isNotEmpty()) nouveaux else recents).takeLast(6)
         for (i in 0 until j.length()) j.getJSONObject(i).put("lu", true)
         p.edit().putString(CLE_JOURNAL, j.toString()).apply()
         val intro = if (nouveaux.isNotEmpty()) "${nouveaux.size} nouvelle${if (nouveaux.size > 1) "s" else ""} alerte${if (nouveaux.size > 1) "s" else ""}"
         else "Pas de nouvelle alerte. Les dernières"
-        return "$etat $intro : " + aLire.joinToString(" ") { it.optString("titre") + ". " + it.optString("texte") }
+        return "$etat $intro : " + aLire.joinToString(" ") { it.optString("titre") + ". " + it.optString("texte") } + serveur
     }
 }

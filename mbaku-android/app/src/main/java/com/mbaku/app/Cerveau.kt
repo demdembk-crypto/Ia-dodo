@@ -103,6 +103,38 @@ object Cerveau {
         post("/video/annuler", JSONObject(), cle(c)).second.optString("reponse").ifEmpty { "Je n'ai pas pu annuler." }
     } catch (e: Exception) { "Je n'arrive pas à joindre mon cerveau pour annuler." }
 
+    /* ---------------- Sentinel du téléphone, relié à Zaraki ---------------- */
+
+    /** Deuxième avis de Sentinel (Zaraki) sur un message douteux : (verdict, raison) ou null. Hors du fil principal. */
+    fun sentinelAnalyser(c: Context, texte: String, expediteur: String): Pair<String, String>? = try {
+        if (!appaire(c)) null else {
+            val (code, j) = post("/sentinel/analyser", JSONObject().put("texte", texte.take(1500)).put("expediteur", expediteur.take(80)).put("type", "message"), cle(c))
+            if (code in 200..299) j.optString("verdict").ifEmpty { null }?.let { it to j.optString("raison") } else null
+        }
+    } catch (_: Exception) { null }
+
+    /** Chaque alerte du téléphone est aussi notée dans le journal de Sentinel chez Zaraki. */
+    fun sentinelSignaler(c: Context, titre: String, texte: String, grave: Boolean) {
+        if (!appaire(c)) return
+        Thread {
+            try { post("/sentinel/evenement", JSONObject().put("titre", titre).put("texte", texte).put("gravite", if (grave) "grave" else "attention"), cle(c)) } catch (_: Exception) {}
+        }.start()
+    }
+
+    /** Résumé des alertes vues côté Zaraki (24 h), pour le rapport vocal. Hors du fil principal. */
+    fun sentinelResume(c: Context): String? = try {
+        if (!appaire(c)) null else {
+            val (code, j) = requete("GET", "/sentinel", null, cle(c))
+            val a = j.optJSONArray("alertes_recentes")
+            when {
+                code !in 200..299 || a == null -> null
+                a.length() == 0 -> "Côté Zaraki, rien de grave."
+                else -> "Côté Zaraki, ${a.length()} alerte${if (a.length() > 1) "s" else ""} récente${if (a.length() > 1) "s" else ""}, la dernière : " +
+                    a.getJSONObject(0).let { it.optString("type") + ", " + it.optString("detail") } + "."
+            }
+        }
+    } catch (_: Exception) { null }
+
     private fun post(chemin: String, corps: JSONObject, cle: String?) = requete("POST", chemin, corps, cle)
 
     private fun requete(methode: String, chemin: String, corps: JSONObject?, cle: String?): Pair<Int, JSONObject> {

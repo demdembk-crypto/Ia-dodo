@@ -134,7 +134,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         return START_STICKY
     }
 
-    /** Toutes les 10 minutes : y a-t-il une annonce du cerveau (vidéo prête, vidéo publiée) ? */
+    /** Chaque minute : annonces du cerveau (vidéo prête ou publiée) et de Zaraki (rappels, tâches programmées, alertes). */
     private val releveAnnonces = object : Runnable {
         override fun run() {
             if (!actif) return
@@ -142,7 +142,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
                 val a = Cerveau.annonces(this@EcouteService)
                 if (a.isNotEmpty()) principal.post { a.forEach { annoncer(it) } }
             }.start()
-            principal.postDelayed(this, 10 * 60_000L)
+            principal.postDelayed(this, 60_000L)
         }
     }
 

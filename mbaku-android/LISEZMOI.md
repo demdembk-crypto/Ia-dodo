@@ -12,3 +12,5 @@ Aucune clé dans ce dépôt : au premier lancement, le téléphone crée sa clé
 L'APK est compilé par GitHub (Actions) et publié dans les Releases (`Mbaku.apk`).
 
 À venir : création et publication automatique de vidéos (TikTok, YouTube, Instagram).
+
+- 3.0 : Zaraki devient le cerveau unique de Mbaku (mémoire, réflexion, outils, Sentinel). Rappels et tâches programmées dits à voix haute, messages douteux vérifiés par Zaraki, rapport Sentinel complet.
