@@ -11,8 +11,8 @@ android {
         applicationId = "com.dembux.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 24
-        versionName = "3.4.0"
+        versionCode = 25
+        versionName = "3.5.0"
         // Numéro de compilation GitHub (= numéro de la version publiée « dembux-vNN ») : sert à la mise à jour automatique.
         buildConfigField("int", "NUMERO", System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         buildConfigField("String", "SERVEUR", "\"https://quinte-flux-production.up.railway.app\"")

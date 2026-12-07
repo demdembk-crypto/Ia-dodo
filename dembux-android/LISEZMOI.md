@@ -15,3 +15,4 @@ et publié dans les Releases du dépôt (fichier `Dembux.apk`).
 Signature : une seule clé, créée une fois sur GitHub, pour que les mises à jour s'installent par-dessus.
 
 - 3.4.0 : actions passées par Zaraki (contrôlées par Sentinel) et notifications de Zaraki (rappels, tâches programmées, alertes).
+- 3.5.0 : Sentinel complet. Les messages douteux sont vérifiés par Zaraki, toutes les alertes du téléphone vont dans le journal de Zaraki, le rapport vocal inclut Zaraki.

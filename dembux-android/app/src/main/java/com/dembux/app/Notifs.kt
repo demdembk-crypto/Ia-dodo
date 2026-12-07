@@ -40,6 +40,38 @@ object Notifs {
         }
     }
 
+    /** Deuxième avis de Sentinel côté Zaraki sur un message douteux : (verdict, raison) ou null. Hors du fil principal. */
+    fun analyser(c: Context, texte: String, expediteur: String, type: String): Pair<String, String>? {
+        val token = c.getSharedPreferences("dembux", Context.MODE_PRIVATE).getString("token", null) ?: return null
+        return try {
+            val r = JSONObject(appel(BuildConfig.ZARAKI_URL + "/sentinel/analyser", token,
+                JSONObject().put("texte", texte.take(1500)).put("expediteur", expediteur.take(80)).put("type", type)) ?: return null)
+            r.optString("verdict").ifEmpty { null }?.let { it to r.optString("raison") }
+        } catch (_: Exception) { null }
+    }
+
+    /** Chaque alerte du téléphone est aussi notée dans le journal de Sentinel côté Zaraki. */
+    fun signaler(c: Context, titre: String, texte: String, grave: Boolean) {
+        val token = c.getSharedPreferences("dembux", Context.MODE_PRIVATE).getString("token", null) ?: return
+        Thread {
+            try {
+                appel(BuildConfig.ZARAKI_URL + "/sentinel/evenement", token,
+                    JSONObject().put("titre", titre).put("texte", texte).put("gravite", if (grave) "grave" else "attention"))
+            } catch (_: Exception) {}
+        }.start()
+    }
+
+    /** Résumé des alertes vues côté Zaraki (24 h), pour le rapport vocal. Hors du fil principal. */
+    fun resumeServeur(c: Context): String? {
+        val token = c.getSharedPreferences("dembux", Context.MODE_PRIVATE).getString("token", null) ?: return null
+        return try {
+            val r = JSONObject(appel(BuildConfig.ZARAKI_URL + "/sentinel", token, null) ?: return null)
+            val n = r.optJSONArray("alertes_recentes")?.length() ?: 0
+            if (n == 0) "Côté Zaraki, rien de grave." else "Côté Zaraki, $n alerte${if (n > 1) "s" else ""} récente${if (n > 1) "s" else ""}, la dernière : " +
+                r.getJSONArray("alertes_recentes").getJSONObject(0).let { it.optString("type") + ", " + it.optString("detail") } + "."
+        } catch (_: Exception) { null }
+    }
+
     private fun afficher(c: Context, id: Int, titre: String, texte: String, grave: Boolean) {
         try {
             val nm = c.getSystemService(NotificationManager::class.java)
