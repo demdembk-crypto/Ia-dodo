@@ -96,6 +96,16 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         verrou = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dembux:ecoute").apply { setReferenceCounted(false); acquire() }
+        principal.postDelayed(releve, 20_000)
+    }
+
+    /** Toutes les minutes, tant que Griot écoute : rappels et tâches programmées de Zaraki. */
+    private val releve: Runnable = object : Runnable {
+        override fun run() {
+            if (!actif) return
+            Thread { Notifs.relever(applicationContext) }.start()
+            principal.postDelayed(this, 60_000)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -119,6 +129,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         actif = false
+        principal.removeCallbacks(releve)
         arreterGuet()
         reco?.destroy(); reco = null
         tts?.shutdown()

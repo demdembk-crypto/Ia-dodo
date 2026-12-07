@@ -45,6 +45,7 @@ class SentinelleJob : JobService() {
             val p = Sentinelle.prefs(c)
             if (!p.getBoolean("sentinelle", false)) return
             zaraki(c)
+            Notifs.relever(c)
             applis(c)
             accessibilite(c)
             admins(c)

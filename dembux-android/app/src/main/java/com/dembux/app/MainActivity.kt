@@ -794,6 +794,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (ongletActuel == 0) majAccueil()
         // Nouvelle version sur GitHub ? Dembux propose de l'installer lui-même.
         if (token != null) MiseAJour.verifier(this)
+        // Rappels, tâches programmées et alertes de Zaraki.
+        if (token != null) Thread { Notifs.relever(applicationContext) }.start()
         // L'appli ouverte utilise le micro : le guet de « Griot » attend qu'on la quitte.
         if (prefs.getBoolean("motMagique", false) && token != null) {
             EcouteService.pause(this, true)
@@ -970,9 +972,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             try {
                 val perso = prefs.getString("consigne", "") ?: ""
                 val consigne = (Actions.CONSIGNE + if (perso.isNotBlank()) "\n$perso" else "").take(600)
-                // ZARAKI répond d'abord (comme Griot) ; les actions sur le téléphone et le secours passent par Dembux.
-                val brut = (if (Actions.estAction(question)) null else Api.zaraki(t, question))
-                    ?: Api.discuter(t, chat, consigne)
+                // ZARAKI répond d'abord, actions sur le téléphone comprises (contrôlées par Sentinel) ; Dembux sert de secours.
+                val brut = Api.zaraki(t, question) ?: Api.discuter(t, chat, consigne)
                 val (rep, action) = Actions.extraire(brut)
                 runOnUiThread {
                     enAttente = false
