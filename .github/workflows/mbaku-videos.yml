@@ -1,12 +1,14 @@
 name: Mbaku vidéos
 
-# Deux vidéos d actualité par semaine (mardi et vendredi vers 17 h, heure de Paris).
+# Deux vidéos d actualité par semaine, le matin (mardi et vendredi, publiées vers 8 h 45, heure de Paris).
+# Deuxième passage de secours deux heures plus tard si GitHub a sauté le premier.
 # Mbaku choisit un fait d'actualité vérifié, écrit le script, fabrique la vidéo,
 # te prévient à la voix sur ton téléphone, attend une heure (tu peux dire « annule la vidéo »),
 # puis la publie sur YouTube et TikTok. Aucun secret ici : GitHub prouve son identité au cerveau (OIDC).
 on:
   schedule:
-    - cron: "7 16 * * 2,5"
+    - cron: "37 6 * * 2,5"
+    - cron: "37 8 * * 2,5"
   workflow_dispatch:
     inputs:
       delai:
@@ -24,7 +26,24 @@ concurrency:
   group: mbaku-videos
 
 jobs:
+  # Passage de secours : si la vidéo du jour est déjà faite, on ne recommence pas.
+  verif:
+    runs-on: ubuntu-latest
+    outputs:
+      deja: ${{ steps.deja.outputs.deja }}
+    steps:
+      - name: Vidéo déjà faite aujourd'hui ?
+        id: deja
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "deja=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          JETON=$(curl -sf "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mbaku" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)
+          R=$(curl -sf -X POST "https://mbaku-production.up.railway.app/video/fabrique/deja" -H "Authorization: Bearer $JETON" || echo '{"deja":false}')
+          echo "$R"
+          echo "deja=$(echo "$R" | jq -r '.deja // false')" >> "$GITHUB_OUTPUT"
+
   video:
+    needs: verif
+    if: needs.verif.outputs.deja != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
