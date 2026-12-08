@@ -9,6 +9,8 @@ on:
   schedule:
     - cron: "37 6 * * 2,5"
     - cron: "37 8 * * 2,5"
+    # Toutes les 15 minutes : as-tu dit « Mbaku, fais une vidéo » ?
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       delai:
@@ -22,30 +24,45 @@ permissions:
   contents: write
   id-token: write
 
-concurrency:
-  group: mbaku-videos
-
 jobs:
   # Passage de secours : si la vidéo du jour est déjà faite, on ne recommence pas.
   verif:
     runs-on: ubuntu-latest
     outputs:
       deja: ${{ steps.deja.outputs.deja }}
+      delai: ${{ steps.deja.outputs.delai }}
     steps:
-      - name: Vidéo déjà faite aujourd'hui ?
+      - name: Faut-il faire une vidéo ?
         id: deja
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then echo "deja=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          CERVEAU=https://mbaku-production.up.railway.app
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "deja=false" >> "$GITHUB_OUTPUT"; echo "delai=${{ inputs.delai || 60 }}" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           JETON=$(curl -sf "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mbaku" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)
-          R=$(curl -sf -X POST "https://mbaku-production.up.railway.app/video/fabrique/deja" -H "Authorization: Bearer $JETON" || echo '{"deja":false}')
+          if [ "${{ github.event.schedule }}" = "*/15 * * * *" ]; then
+            # Vidéo demandée à la voix ?
+            R=$(curl -sf -X POST "$CERVEAU/video/fabrique/demande" -H "Authorization: Bearer $JETON" || echo '{"faire":false}')
+            echo "$R"
+            if [ "$(echo "$R" | jq -r '.faire // false')" = "true" ]; then
+              echo "deja=false" >> "$GITHUB_OUTPUT"; echo "delai=$(echo "$R" | jq -r '.delai // 15')" >> "$GITHUB_OUTPUT"
+            else
+              echo "deja=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          # Vidéo du matin : déjà faite aujourd'hui ?
+          R=$(curl -sf -X POST "$CERVEAU/video/fabrique/deja" -H "Authorization: Bearer $JETON" || echo '{"deja":false}')
           echo "$R"
-          echo "deja=$(echo "$R" | jq -r '.deja // false')" >> "$GITHUB_OUTPUT"
+          echo "deja=$(echo "$R" | jq -r '.deja // false')" >> "$GITHUB_OUTPUT"; echo "delai=60" >> "$GITHUB_OUTPUT"
 
   video:
     needs: verif
     if: needs.verif.outputs.deja != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    concurrency:
+      group: mbaku-videos
     env:
       CERVEAU: https://mbaku-production.up.railway.app
       # Un simple push = essai : on fabrique la vidéo sans la programmer ni la publier.
@@ -99,16 +116,22 @@ jobs:
         run: |
           JETON=$(curl -sf "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mbaku" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)
           URL="https://github.com/${{ github.repository }}/releases/download/mbaku-video-${{ github.run_number }}/Mbaku-video.mp4"
-          jq -n --arg url "$URL" --slurpfile s script.json --argjson d "${{ inputs.delai || 60 }}" \
+          jq -n --arg url "$URL" --slurpfile s script.json --argjson d "${{ needs.verif.outputs.delai || 60 }}" \
             '{url: $url, titre: $s[0].titre, description: $s[0].description, delaiMinutes: $d}' > prog.json
           curl -sf -X POST "$CERVEAU/video/fabrique/programmer" -H "Authorization: Bearer $JETON" -H "Content-Type: application/json" -d @prog.json
 
       - name: Attendre (tu peux dire « annule la vidéo » pendant ce temps)
         if: env.ESSAI != 'true'
-        run: sleep $(( ${{ inputs.delai || 60 }} * 60 ))
+        run: sleep $(( ${{ needs.verif.outputs.delai || 60 }} * 60 ))
 
       - name: Publier sur YouTube et TikTok
         if: env.ESSAI != 'true'
         run: |
           JETON=$(curl -sf "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mbaku" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)
           curl -sf -m 300 -X POST "$CERVEAU/video/fabrique/publier" -H "Authorization: Bearer $JETON"
+
+      - name: Prévenir en cas d'échec
+        if: failure() && env.ESSAI != 'true'
+        run: |
+          JETON=$(curl -sf "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mbaku" -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)
+          curl -sf -X POST "$CERVEAU/video/fabrique/echec" -H "Authorization: Bearer $JETON" || true
