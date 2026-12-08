@@ -299,7 +299,7 @@ class MainActivity : Activity() {
 
     private fun permissionsDeBase(): List<String> {
         val l = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_SMS,
-            Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE)
+            Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE, Manifest.permission.CAMERA)
         if (Build.VERSION.SDK_INT >= 33) l += Manifest.permission.POST_NOTIFICATIONS
         return l
     }

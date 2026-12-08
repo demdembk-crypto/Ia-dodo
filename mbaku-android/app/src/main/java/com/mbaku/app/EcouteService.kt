@@ -110,6 +110,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         super.onCreate()
         actif = true
         tts = TextToSpeech(this, this)
+        Tournage.surDebut = { principal.post { if (actif && !occupe) guetter() } }
         principal.postDelayed(releveAnnonces, 20_000)
         principal.postDelayed(surveillanceMicro, 3_000)
         verrou = (getSystemService(POWER_SERVICE) as PowerManager)
@@ -189,6 +190,7 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         principal.removeCallbacks(releveAnnonces)
         principal.removeCallbacks(surveillanceMicro)
+        Tournage.surDebut = null
         couperBip(false)
         actif = false
         arreterGuet()
@@ -335,6 +337,12 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         val t = try { JSONObject(json).optString(cle) } catch (e: Exception) { "" }
         if (t.split(' ').none { it in VARIANTES }) return
         occupe = true
+        // Pendant un tournage, « Mbaku » (ou « Mbaku, stop ») arrête de filmer, sans ouvrir la conversation.
+        if (Tournage.enCours) {
+            enConversation = false
+            principal.post { Tournage.arreter(); principal.postDelayed({ dire("C'est dans la boîte, la vidéo est dans ta galerie.", "film") }, 600) }
+            return
+        }
         enConversation = true
         principal.post {
             arreterGuet()
@@ -437,6 +445,9 @@ class EcouteService : Service(), TextToSpeech.OnInitListener {
         premierPlan("Mbaku réfléchit…")
         Thread {
             // D'abord ce qui se règle sur le téléphone (rien ne part sur Internet).
+            // « Mbaku, filme » : caméra arrière, puis retour à l'oreille « Mbaku » (pour entendre « Mbaku, stop »).
+            val film = try { Tournage.traiter(this, q) } catch (e: Exception) { "Je n'arrive pas à lancer la caméra." }
+            if (film != null) { Journal.ajouter(this, q, film); principal.post { enConversation = false; dire(film, "film") }; return@Thread }
             val local = try {
                 Navigation.traiter(q)
                     ?: Concentration.traiter(this, q) { annonce -> principal.post { annoncer(annonce) } }
