@@ -6,11 +6,8 @@ name: Mbaku vidéos
 # te prévient à la voix sur ton téléphone, attend une heure (tu peux dire « annule la vidéo »),
 # puis la publie sur YouTube et TikTok. Aucun secret ici : GitHub prouve son identité au cerveau (OIDC).
 on:
-  schedule:
-    - cron: "37 6 * * 2,5"
-    - cron: "37 8 * * 2,5"
-    # Toutes les 15 minutes : as-tu dit « Mbaku, fais une vidéo » ?
-    - cron: "*/15 * * * *"
+  # Les passages programmés se font maintenant sur Railway (service mbaku-videos, branche mbaku-videos du dépôt Dembux) :
+  # GitHub sautait la plupart des passages. Ce workflow reste disponible à la main (workflow_dispatch).
   workflow_dispatch:
     inputs:
       delai:
