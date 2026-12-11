@@ -73,7 +73,7 @@ class MainActivity : Activity() {
     private lateinit var onglets: List<TextView>
     private var pageCourante = -1
 
-    /** Affiche une page : 0 Accueil (l'orbe), 1 Quinté, 2 Sentinelle, 3 YouTube & TikTok, 4 Toutes les courses. */
+    /** Affiche une page : 0 Accueil (l'orbe), 1 Quinté, 2 Sentinelle, 3 YouTube, 4 Toutes les courses. */
     private fun montrer(i: Int) {
         if (i == pageCourante) return
         pageCourante = i
@@ -174,7 +174,7 @@ class MainActivity : Activity() {
         racine.addView(col, FrameLayout.LayoutParams(-1, -1))
         accueil = col
 
-        // Pages Quinté, Sentinelle, YouTube & TikTok : par-dessus l'orbe, assombrie.
+        // Pages Quinté, Sentinelle, YouTube : par-dessus l'orbe, assombrie.
         voile = View(this).apply { setBackgroundColor(Color.argb(215, 7, 6, 13)); visibility = View.GONE }
         racine.addView(voile, FrameLayout.LayoutParams(-1, -1))
         val ui = Ui(this)
@@ -360,7 +360,7 @@ class MainActivity : Activity() {
     private fun afficherComptes() {
         val c = etatComptes ?: run { comptes.text = ""; return }
         fun pastille(nom: String, k: String) = if (c[k]?.connecte == true) "● $nom" else "○ $nom"
-        comptes.text = pastille("YouTube", "youtube") + "      " + pastille("TikTok", "tiktok")
+        comptes.text = pastille("YouTube", "youtube")
         comptes.setTextColor(if (c.values.any { it.connecte }) OR else GRIS)
     }
 
@@ -382,7 +382,6 @@ class MainActivity : Activity() {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         etatComptes?.let { c ->
             if (c["youtube"]?.connecte == false) actions += "Connecter YouTube" to { connecter("youtube") }
-            if (c["tiktok"]?.connecte == false) actions += "Connecter TikTok" to { connecter("tiktok") }
         }
         if (!MessagesEcoute.autorise(this)) actions += "Activer les messages WhatsApp" to {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

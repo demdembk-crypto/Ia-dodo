@@ -316,14 +316,14 @@ class PageSentinelle(a: Activity, ui: Ui, private val demanderPermissions: (Arra
     }
 }
 
-/* ======================= YouTube & TikTok ======================= */
+/* ======================= YouTube (TikTok retiré) ======================= */
 
 class PageReseaux(a: Activity, ui: Ui) : Page(a, ui) {
     private val zone = ui.colonne()
     private var dernier = 0L
 
     init {
-        enTete("YOUTUBE & TIKTOK", "Tes vidéos automatiques")
+        enTete("YOUTUBE", "Tes vidéos automatiques")
         contenu.addView(zone)
         contenu.addView(ui.bouton("Actualiser", principal = false) { dernier = 0; rafraichir() })
         contenu.addView(astuce("À dire : « Mbaku, connecte YouTube », « combien j'ai d'abonnés ? », « comment marche ma dernière vidéo ? », « annule la vidéo »."))
@@ -340,7 +340,7 @@ class PageReseaux(a: Activity, ui: Ui) : Page(a, ui) {
     private fun afficher(j: JSONObject?) {
         zone.removeAllViews()
         if (j == null) { zone.addView(ui.texte("Je n'arrive pas à joindre mon cerveau. Vérifie internet puis touche Actualiser.", 15f, Ui.ROUGE)); dernier = 0; return }
-        for ((cle, nom, logo) in listOf(Triple("youtube", "YouTube", "▶"), Triple("tiktok", "TikTok", "♪"))) {
+        for ((cle, nom, logo) in listOf(Triple("youtube", "YouTube", "▶"))) {
             val o = j.optJSONObject(cle) ?: JSONObject()
             val c = ui.carte()
             val l = ui.ligne()

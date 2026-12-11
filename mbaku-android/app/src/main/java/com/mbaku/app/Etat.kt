@@ -22,7 +22,7 @@ object Etat {
     @Volatile var detail = ""; private set
     /** Niveau du micro (0..1), pour faire vibrer l'orbe pendant que tu parles. */
     @Volatile var niveau = 0f
-    /** Page affichée : 0 Accueil, 1 Quinté, 2 Sentinelle, 3 YouTube & TikTok, 4 Toutes les courses (changeable à la voix). */
+    /** Page affichée : 0 Accueil, 1 Quinté, 2 Sentinelle, 3 YouTube, 4 Toutes les courses (changeable à la voix). */
     @Volatile var page = 0; private set
     /** Action téléphone demandée par le cerveau, exécutée par l'écran s'il est ouvert. */
     @Volatile var actionEnAttente: org.json.JSONObject? = null
