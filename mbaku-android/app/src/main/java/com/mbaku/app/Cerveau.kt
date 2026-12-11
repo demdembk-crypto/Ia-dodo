@@ -87,6 +87,10 @@ object Cerveau {
         if (!appaire(c)) emptyList() else {
             val (code, j) = requete("GET", "/annonces", null, cle(c))
             val a = j.optJSONArray("annonces")
+            // Pronos de confiance : écrits dans l'onglet Chat, sans être dits à voix haute.
+            if (code in 200..299) j.optJSONArray("chat")?.let { ch ->
+                for (i in 0 until ch.length()) ch.optString(i).takeIf { it.isNotBlank() }?.let { Journal.ajouter(c, "", it) }
+            }
             if (code !in 200..299 || a == null) emptyList() else List(a.length()) { a.optString(it) }.filter { it.isNotBlank() }
         }
     } catch (e: Exception) { emptyList() }

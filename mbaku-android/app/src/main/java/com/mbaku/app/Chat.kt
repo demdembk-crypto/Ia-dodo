@@ -114,7 +114,7 @@ class PageChat(a: Activity, ui: Ui) : Page(a, ui) {
         val f = SimpleDateFormat("d MMM · HH:mm", Locale.FRANCE)
         for (e in l.takeLast(40)) {
             fil.addView(ui.texte(f.format(Date(e.t)), 11f, Ui.GRIS, centre = true).apply { setPadding(0, ui.px(14), 0, ui.px(6)) })
-            fil.addView(bulle(e.q, moi = true))
+            if (e.q.isNotBlank()) fil.addView(bulle(e.q, moi = true))
             fil.addView(bulle(e.r, moi = false, liens = e.liens))
         }
         if (enCours) fil.addView(bulle("…", moi = false))
